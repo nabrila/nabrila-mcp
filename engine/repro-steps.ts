@@ -1,0 +1,110 @@
+/**
+ * Steps to reproduce, written from what the SDK recorded: the screens the tester opened, what
+ * they tapped, the requests that failed and the errors. No AI and nothing guessed: every step
+ * points at an event. The viewer words them in its language; the MCP server in English.
+ * Pure: no DOM, no Svelte, no messages.
+ */
+import type { ReportEvent, ReportManifest } from './report-schema';
+import { isFailedLog, isFailedRequest } from './timeline-correlator';
+
+export type ReproStep =
+  | { kind: 'start'; route: string | null }
+  | { kind: 'open'; route: string; back: boolean }
+  | { kind: 'tap'; target: string | null; times: number }
+  | { kind: 'request'; method: string; url: string; status: number | null }
+  | { kind: 'error'; message: string }
+  | { kind: 'report'; route: string | null };
+
+/** Steps beyond this are cut from the start: the last moments matter most. */
+export const MAX_STEPS = 25;
+
+/** Route names as people read them: `/product/:id?x=1` → `/product/:id`. */
+const routeName = (route: string): string => route.split('?')[0] || route;
+
+/** Path of a sanitized URL, without host or query, for a short step. */
+function shortUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return parsed.pathname || '/';
+  } catch {
+    return url.split('?')[0];
+  }
+}
+
+const firstLine = (text: string): string => text.split('\n')[0].slice(0, 160);
+
+export function buildReproSteps(manifest: ReportManifest): ReproStep[] {
+  const events = manifest.events;
+  const firstNav = events.find((e) => e.kind === 'navigation');
+  const steps: ReproStep[] = [
+    {
+      kind: 'start',
+      route: firstNav?.kind === 'navigation' ? (firstNav.fromRoute ?? null) : null,
+    },
+  ];
+  const seenErrors = new Set<string>();
+  for (const event of events) {
+    const step = stepOf(event, seenErrors);
+    if (!step) continue;
+    const last = steps[steps.length - 1];
+    // The same tap again and again is one step: "tapped Pay (3 times)".
+    if (step.kind === 'tap' && last.kind === 'tap' && last.target === step.target) {
+      last.times += 1;
+      continue;
+    }
+    steps.push(step);
+  }
+  steps.push({ kind: 'report', route: manifest.app.activeRoute });
+  if (steps.length <= MAX_STEPS) return steps;
+  return [steps[0], ...steps.slice(steps.length - (MAX_STEPS - 1))];
+}
+
+function stepOf(event: ReportEvent, seenErrors: Set<string>): ReproStep | null {
+  switch (event.kind) {
+    case 'navigation':
+      return {
+        kind: 'open',
+        route: routeName(event.toRoute),
+        back: event.action === 'pop',
+      };
+    case 'tap':
+      return { kind: 'tap', target: event.targetHint, times: 1 };
+    case 'http':
+      return isFailedRequest(event)
+        ? {
+            kind: 'request',
+            method: event.method,
+            url: shortUrl(event.sanitizedUrl),
+            status: event.statusCode,
+          }
+        : null;
+    case 'log': {
+      if (!isFailedLog(event)) return null;
+      const message = firstLine(event.message);
+      // The same error repeated in a loop says nothing new.
+      if (seenErrors.has(message)) return null;
+      seenErrors.add(message);
+      return { kind: 'error', message };
+    }
+  }
+}
+
+/** English wording, for the MCP server, the agent prompt and Markdown exports. */
+export function reproStepText(step: ReproStep): string {
+  switch (step.kind) {
+    case 'start':
+      return step.route ? `Open the app on ${routeName(step.route)}` : 'Open the app';
+    case 'open':
+      return step.back ? `Go back to ${step.route}` : `Go to ${step.route}`;
+    case 'tap': {
+      const what = step.target ? `Tap "${step.target}"` : 'Tap the screen';
+      return step.times > 1 ? `${what} (${step.times} times)` : what;
+    }
+    case 'request':
+      return `${step.method} ${step.url} fails${step.status === null ? ' (no answer)' : ` with ${step.status}`}`;
+    case 'error':
+      return `Error: ${step.message}`;
+    case 'report':
+      return step.route ? `Report sent from ${routeName(step.route)}` : 'Report sent';
+  }
+}
