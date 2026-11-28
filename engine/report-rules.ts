@@ -1,5 +1,7 @@
 /** Rules shared by the report API and the viewer (architecture.md, sections 3.3 and 3.5). */
 
+import { quotaResetsOn } from './panel-summary';
+
 /** `nbr_` + 32 random bytes in base64url, as `private.generate_app_key()` makes it. */
 const APP_KEY = /^nbr_[A-Za-z0-9_-]{43}$/;
 /** At least 128 random bits in base64url, so ids cannot be enumerated. */
@@ -40,3 +42,29 @@ const REPORTABLE_PHASES = ['missing_key', 'wrong_key', 'invalid', 'too_large'];
 
 export const canReport = (phase: string, isExample: boolean): boolean =>
   !isExample && REPORTABLE_PHASES.includes(phase);
+
+/** One day: how long an app paused by the plan waits before its saved reports try again. */
+export const PLAN_LIMIT_RETRY_SECONDS = 86_400;
+
+/**
+ * Seconds the SDK should wait before sending an upload the API refused with [code] again
+ * (`Retry-After`, D28), or null when the refusal is final. `quota` waits for the month to reset
+ * (the 1st, UTC); `plan_limit` (an app paused after a downgrade, or a frozen workspace) has no
+ * known end, so it asks again in a day. The Flutter SDK up to 0.3.0 treats both as final and ignores
+ * the header, as before.
+ */
+export function uploadRetryAfter(code: string, status: number, now: Date): number | null {
+  switch (code) {
+    case 'rate_limited':
+      return 60;
+    // The cap counts the last 24 hours: an hour later some room may be back.
+    case 'app_cap':
+      return 3600;
+    case 'quota':
+      return Math.max(1, Math.ceil((Date.parse(quotaResetsOn(now)) - now.getTime()) / 1000));
+    case 'plan_limit':
+      return PLAN_LIMIT_RETRY_SECONDS;
+    default:
+      return status === 503 ? 30 : null;
+  }
+}

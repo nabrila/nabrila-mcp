@@ -40,6 +40,18 @@ async function git(run: RunCommand, repo: string, args: string[]): Promise<RunRe
   }
 }
 
+/** A failed `git` call is an error to report, never an empty answer to read as a conclusion. */
+function ok(result: RunResult, what: string): string {
+  if (result.code !== 0) {
+    const detail = result.stderr.trim().split('\n')[0];
+    throw new ReportError(
+      'git_failed',
+      `git could not ${what} (exit code ${result.code}${detail ? `: ${detail.slice(0, 200)}` : ', it may have timed out'}), so nothing can be said about what changed. Try again.`
+    );
+  }
+  return result.stdout;
+}
+
 /** The real path of `repo`, only when it is `base` or a folder inside it. */
 async function confinedRepo(base: string, repo: string): Promise<string> {
   const root = await realpath(resolve(base)).catch(() => resolve(base));
@@ -102,7 +114,42 @@ export async function changesSince(commit: string, options: ChangesOptions): Pro
     );
   }
 
-  const head = (await git(options.run, repo, ['rev-parse', '--short', 'HEAD'])).stdout.trim();
+  const head = ok(
+    await git(options.run, repo, ['rev-parse', '--short', 'HEAD']),
+    'read HEAD of this checkout'
+  ).trim();
+  // How HEAD and the build relate, in one call: a timeout leaves no numbers to read.
+  const sides = ok(
+    await git(options.run, repo, [
+      'rev-list',
+      '--left-right',
+      '--count',
+      '--end-of-options',
+      `HEAD...${commit}`,
+    ]),
+    'compare this checkout with the build'
+  )
+    .trim()
+    .split(/\s+/)
+    .map(Number);
+  const [ahead, behind] = sides;
+  if (sides.length !== 2 || !Number.isInteger(ahead) || !Number.isInteger(behind)) {
+    throw new ReportError(
+      'git_failed',
+      'git answered something unreadable when comparing this checkout with the build.'
+    );
+  }
+  const intro = `The tester's build came from commit ${commit.slice(0, 12)}; this checkout is at ${head || 'HEAD'}.`;
+  if (behind! > 0 && ahead === 0) {
+    return visibleText(
+      `${intro}\n\nThis checkout is ${behind} commit${behind === 1 ? '' : 's'} behind the build: the build has code you do not have yet. Run \`git pull\` (or \`git fetch\` and check out the build) and ask again; nothing about what changed can be told from here.`
+    );
+  }
+  if (behind! > 0) {
+    return visibleText(
+      `${intro}\n\nThis checkout has diverged from the build: it has ${ahead} commit${ahead === 1 ? '' : 's'} the build does not, and the build has ${behind} this checkout does not. Update or switch to a branch that contains the build commit and ask again; the list of changes would not be reliable.`
+    );
+  }
   const after = await git(options.run, repo, [
     'log',
     '--no-merges',
@@ -135,11 +182,10 @@ export async function changesSince(commit: string, options: ChangesOptions): Pro
     'HEAD',
   ]);
 
-  const afterLines = after.stdout.split('\n').filter(Boolean);
-  const out: string[] = [
-    `The tester's build came from commit ${commit.slice(0, 12)}; this checkout is at ${head || 'HEAD'}.`,
-    '',
-  ];
+  const afterLines = ok(after, 'list the commits since the build').split('\n').filter(Boolean);
+  ok(before, 'list the commits of the build');
+  ok(stat, 'list the files changed since the build');
+  const out: string[] = [intro, ''];
   if (!afterLines.length) {
     out.push('No commits since that build: the bug is in the code as it is now.');
   } else {
@@ -170,6 +216,7 @@ export async function changesSince(commit: string, options: ChangesOptions): Pro
       '--',
       options.path,
     ]);
+    ok(diff, `diff ${options.path}`);
     out.push(
       '',
       diff.stdout.trim()

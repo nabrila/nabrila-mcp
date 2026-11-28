@@ -18,6 +18,7 @@ export type ProblemCode =
   | 'symbols_missing'
   | 'symbolize_failed'
   | 'git_missing'
+  | 'git_failed'
   | 'not_a_repo'
   | 'unknown_commit'
   | 'ambiguous_commit'

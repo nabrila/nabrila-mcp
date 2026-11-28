@@ -466,6 +466,48 @@ describe('get_changes', () => {
     expect(textOf(result)).not.toContain('git fetch');
   });
 
+  it('says so when the checkout is behind the build, instead of "no commits"', async () => {
+    const { dir } = await repo();
+    const tip = await sh(dir, 'rev-parse', 'HEAD');
+    await sh(dir, 'checkout', '-q', 'HEAD~2');
+    const { call } = await session(tip, dir);
+    const text = textOf(await call('get_changes', { id: REPORT_ID, path: 'pay.dart' }));
+    expect(text).toContain('2 commits behind the build');
+    expect(text).toContain('git pull');
+    expect(text).not.toContain('No commits since that build');
+    expect(text).not.toContain('+v');
+  });
+
+  it('says so when the checkout has diverged from the build', async () => {
+    const { dir, build } = await repo();
+    await sh(dir, 'checkout', '-q', '-b', 'other', build);
+    await writeFile(join(dir, 'x.dart'), 'x');
+    await sh(dir, 'add', 'x.dart');
+    await sh(dir, 'commit', '-q', '-m', 'Side work');
+    const tip = await sh(dir, 'rev-parse', 'main');
+    const { call } = await session(tip, dir);
+    const text = textOf(await call('get_changes', { id: REPORT_ID }));
+    expect(text).toContain('diverged from the build');
+    expect(text).not.toContain('No commits since that build');
+  });
+
+  it('says there is nothing newer only when git succeeded', async () => {
+    const { dir } = await repo();
+    const tip = await sh(dir, 'rev-parse', 'HEAD');
+    const same = await session(tip, dir);
+    expect(textOf(await same.call('get_changes', { id: REPORT_ID }))).toContain(
+      'No commits since that build'
+    );
+    // A git that times out comes back as code 1 with nothing on stdout.
+    const run: RunCommand = async (file, args, cwd) =>
+      args.includes('log') ? { code: 1, stdout: '', stderr: '' } : runCommand(file, args, cwd);
+    const failing = await session(tip, dir, run);
+    const result = await failing.call('get_changes', { id: REPORT_ID });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain('git could not');
+    expect(textOf(result)).not.toContain('No commits since that build');
+  });
+
   it('refuses a commit that could be read as an option, even called directly', async () => {
     const { dir } = await repo();
     const run: RunCommand = () => Promise.reject(new Error('git must not run'));

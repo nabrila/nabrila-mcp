@@ -59,6 +59,29 @@ export function readEnvelope(
 }
 
 /**
+ * Whether `key` opens this envelope: GCM's tag fails for any other key. The key API runs it
+ * before keeping a report key, so nobody can plant one that does not open the report.
+ */
+export async function keyOpensEnvelope(bytes: Uint8Array, key: Uint8Array): Promise<boolean> {
+  const read = readEnvelope(bytes);
+  if (!read.ok || key.length !== 32) return false;
+  const { aad, iv, sealed } = read.envelope;
+  try {
+    const aes = await crypto.subtle.importKey('raw', new Uint8Array(key), 'AES-GCM', false, [
+      'decrypt',
+    ]);
+    await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: new Uint8Array(iv), additionalData: new Uint8Array(aad) },
+      aes,
+      new Uint8Array(sealed)
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Largest picture the viewer decodes. A PNG of a few KB can declare 60000×60000 pixels and
  * freeze the tab when painted, so the size in its header is checked before any decoding. The
  * SDK captures at most 1440 px on the longest side; 4096 px and 12 MP leave room and keep a

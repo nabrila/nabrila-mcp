@@ -22,7 +22,7 @@ import { setReportStatus } from './status.ts';
 import { ReportStore } from './store.ts';
 import { looksObfuscated, symbolizeTrace, type RunCommand } from './symbolize.ts';
 
-export const VERSION = '0.1.1';
+export const VERSION = '0.1.2';
 
 const MAX_TRACES = 5;
 
