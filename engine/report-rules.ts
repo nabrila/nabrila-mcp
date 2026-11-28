@@ -30,3 +30,13 @@ export function bearerAppKey(header: string | null): string | null {
   const key = match?.[1];
   return key && APP_KEY.test(key) ? key : null;
 }
+
+/**
+ * The viewer's phases where the report exists and was downloaded, even if it does not open
+ * here: the person can still flag it. Not the other states (nothing was downloaded, or the
+ * report is gone) and never the public example.
+ */
+const REPORTABLE_PHASES = ['missing_key', 'wrong_key', 'invalid', 'too_large'];
+
+export const canReport = (phase: string, isExample: boolean): boolean =>
+  !isExample && REPORTABLE_PHASES.includes(phase);

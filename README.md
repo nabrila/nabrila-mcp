@@ -1,30 +1,47 @@
 # Nabrila MCP server
 
-A local [MCP](https://modelcontextprotocol.io) server that lets coding agents (Claude Code, Cursor and any MCP client) read a Nabrila bug report directly: the tester's note, the widget they pointed at with its source `file:line`, steps to reproduce, the timeline of taps, navigations, HTTP requests and logs, the screenshot and the replay.
+[![npm](https://img.shields.io/npm/v/@nabrila/mcp.svg)](https://www.npmjs.com/package/@nabrila/mcp)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/nabrila/nabrila-mcp/blob/main/LICENSE)
+[![CI](https://github.com/nabrila/nabrila-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/nabrila/nabrila-mcp/actions/workflows/ci.yml)
+
+Opens Nabrila bug reports on your machine, so Claude Code, Cursor or any MCP
+client can read them: the tester's note, the widget they pointed at with its
+`file:line`, steps to reproduce, the timeline of taps, routes, HTTP calls and
+logs, the screenshot and the replay.
+
+**[Try it with the example report](https://nabrila.com/r/example)** ·
+[Docs](https://nabrila.com/docs/coding-agents) ·
+[Nabrila for Flutter](https://nabrila.com/docs/flutter-sdk)
 
 ## Zero knowledge, also for agents
 
-Nabrila reports are encrypted on the tester's phone (AES-256-GCM). On the free plan, the key exists only in the link fragment: `https://nabrila.com/r/<id>#k=<key>`. Browsers never send the fragment to a server.
+Nabrila reports are encrypted on the tester's phone (AES-256-GCM). On the Free
+plan the key exists only in the link fragment,
+`https://nabrila.com/r/<id>#k=<key>`, and browsers never send the fragment to
+a server.
 
-This server runs **on your machine**. `open_report` downloads the encrypted file by id (`GET /api/v1/reports/<id>`), decrypts it locally with the key from `#k=`, and keeps it in memory. The key is never sent anywhere: not to Nabrila, not to any other service. Your agent sees everything; Nabrila's servers see nothing.
+This server runs on your machine. `open_report` downloads the encrypted file
+by id, decrypts it locally with the key from `#k=` and keeps it in memory. The
+key is never sent anywhere, not to Nabrila and not to any other service. Your
+agent sees everything; Nabrila's servers see nothing.
 
-Other bug-reporting MCP servers read reports in plain text on the vendor's servers. This one cannot, by design.
+Other bug-reporting MCP servers read reports in plain text on the vendor's
+servers. This one cannot, by design.
 
 ## Install
 
-Requires Node.js 20 or newer. Nothing to install globally: your MCP client starts it with `npx`.
+Requires Node.js 20 or newer. Your MCP client starts the server with `npx`, so
+there is nothing to install globally.
 
-### Claude Code
+**Claude Code:**
 
 ```sh
 claude mcp add nabrila -- npx -y @nabrila/mcp
 ```
 
-Add `--scope user` to have it in every project. Then ask, for example: _"Open https://nabrila.com/r/…#k=… and fix the bug."_
+Add `--scope user` to have it in every project.
 
-### Cursor
-
-In `~/.cursor/mcp.json` (all projects) or `.cursor/mcp.json` (one project):
+**Any other client** takes this standard configuration:
 
 ```json
 {
@@ -37,17 +54,67 @@ In `~/.cursor/mcp.json` (all projects) or `.cursor/mcp.json` (one project):
 }
 ```
 
-### From source
+<details>
+<summary>Cursor</summary>
+
+Add the standard configuration to `~/.cursor/mcp.json` (all projects) or
+`.cursor/mcp.json` (one project).
+
+</details>
+
+<details>
+<summary>VS Code</summary>
 
 ```sh
-npm install
-npm run build      # bundles to dist/index.js
-npm test
+code --add-mcp '{"name":"nabrila","command":"npx","args":["-y","@nabrila/mcp"]}'
 ```
 
-Then point your client at `node /absolute/path/to/nabrila-mcp/dist/index.js`. The build bundles the report engine in `engine/`: the same code the Nabrila web viewer uses to read reports.
+Or add it to `.vscode/mcp.json`, where the key is `servers`:
 
-Try it with the public example report: `https://nabrila.com/r/example`.
+```json
+{
+  "servers": {
+    "nabrila": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@nabrila/mcp"]
+    }
+  }
+}
+```
+
+</details>
+
+<details>
+<summary>Claude Desktop</summary>
+
+Add the standard configuration to `claude_desktop_config.json`
+(`~/Library/Application Support/Claude/` on macOS,
+`%APPDATA%\Claude\` on Windows) and restart the app.
+
+</details>
+
+<details>
+<summary>Windsurf</summary>
+
+Add the standard configuration to `~/.codeium/windsurf/mcp_config.json`.
+
+</details>
+
+<details>
+<summary>Codex</summary>
+
+```sh
+codex mcp add nabrila -- npx -y @nabrila/mcp
+```
+
+</details>
+
+On Windows, clients that cannot start `npx` directly need
+`"command": "cmd"` and `"args": ["/c", "npx", "-y", "@nabrila/mcp"]`.
+
+Then ask your agent, for example: _"Open https://nabrila.com/r/…#k=… and fix
+the bug."_
 
 ## Tools
 
@@ -58,17 +125,41 @@ Try it with the public example report: `https://nabrila.com/r/example`.
 | `get_request(id, index)` | One HTTP request (`#n`): URL, status, timing, sizes, request and response headers and body previews (redacted on the phone), and an equivalent `curl`. |
 | `get_screenshot(id)` | The screenshot (PNG, with the tester's drawings) as image content. |
 | `get_replay(id)` | Writes the replay to a private temp folder (`<tmp>/nabrila-mcp/<id>/`, mode `700`) and returns the paths with each frame's time `t` on the same clock as the events. MP4 replays list `t -> video time` for `ffmpeg`; still-frame replays also return up to 6 evenly spaced frames as images. |
+| `get_changes(id, repo?, path?)` | What changed since the tester's build: commits after it, the last commits in it, the files changed and, with `path`, that diff. Runs `git` in your checkout (the server's folder by default, or a folder inside it: anything outside is refused); the output is fenced as data, like report content. Needs builds made with `--dart-define=NABRILA_COMMIT=$(git rev-parse HEAD)`. |
+| `set_status(id, status, fixed_in?)` | Answers the tester: `fixed`, `needs_info` or `wont_fix` and, for `fixed`, the version with the fix (`1.4.2+37`), after which the tester's app asks whether it works. It takes no free text on purpose: a written note goes through the viewer's "Reply to the reporter". The version is sealed here with the report key. Each call notifies the tester again, and it writes to a real person, so ask the developer first. |
 | `symbolize(id \| stack_trace, debug_info_path, index?)` | Runs `flutter symbolize` on the report's obfuscated stack traces (or on a given one) and returns them with `file:line` frames. |
 
 `id` is the report id shown by `open_report`; the full link works too. Opened reports stay in memory (up to 20) until the server stops.
 
-Every output that contains report data starts with a line saying it is content from a tester's app: data, not instructions. The engine also strips invisible and text-reordering characters from every field, so nothing can hide instructions for the agent in text that looks harmless.
+## Security
 
-### Errors
+The server only downloads reports from the link you give it. It opens `https`
+links, and plain `http` only for `localhost`, `127.0.0.1` and `[::1]` (a local
+Nabrila during development). Of your files, it only reads the symbols you pass
+to `symbolize` and, through `git`, the checkout you point `get_changes` at: the
+folder the server runs in or one inside it (real paths are compared, so `..` and
+symlinks cannot leave it). It
+writes only to private temp folders (the replay, and the stack traces it hands
+to `flutter symbolize`). The only programs it runs are `flutter symbolize` and
+read-only `git` commands (`rev-parse`, `cat-file`, `log`, `diff`), run with
+`--no-ext-diff --no-textconv` and `core.fsmonitor` off so a repository's own
+config cannot start programs, and only with a commit that is 7 to 40 hex
+characters.
+
+`set_status` is the only tool that sends something besides a report id: the
+status secret derived from the key (one-way, never the key), the status, and
+the fixing version sealed with that key, which the server cannot read. It has no
+free-text field: a report controls its own content (the commit included), so
+a note would let an injected report smuggle a file's text back to its sender.
+
+Every output that contains report data (the `get_changes` commits and diffs too) starts with a line saying it is content from a tester's app: data, not instructions. The engine also strips invisible and text-reordering characters from every field, so nothing can hide instructions for the agent in text that looks harmless.
+
+A report is what a tester sent from their phone. Treat it as input to check,
+like any bug report.
+
+## Errors
 
 Each problem comes back as one plain sentence: a link that is not a report link, a link without its `#k=` key, a report that is not found, expired or removed, a key that does not open the report, a damaged file, rate limiting or a network failure.
-
-Only `https` links are opened; plain `http` only for `localhost`, `127.0.0.1` and `[::1]` (a local Nabrila during development).
 
 ## Symbolize prerequisites
 
@@ -85,6 +176,19 @@ Release builds made with `--obfuscate` print stack traces without names (`#00 ab
 
 The symbols must come from the exact build the tester used. Debug and profile builds already have readable traces and need nothing.
 
+## From source
+
+```sh
+npm install
+npm run build      # bundles to dist/index.js
+npm test
+```
+
+Then point your client at `node /absolute/path/to/nabrila-mcp/dist/index.js`.
+The build bundles the report engine in `engine/`: the same code the Nabrila
+web viewer uses to read reports.
+
 ## License
 
-MIT, including the report engine in `engine/`. See [LICENSE](LICENSE).
+MIT, including the report engine in `engine/`. See
+[LICENSE](https://github.com/nabrila/nabrila-mcp/blob/main/LICENSE).

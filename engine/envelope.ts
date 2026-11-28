@@ -59,12 +59,13 @@ export function readEnvelope(
 }
 
 /**
- * Largest screenshot the viewer decodes. A PNG of a few KB can declare 60000×60000 pixels and
- * freeze the tab when painted, so the size in its IHDR chunk is checked before any decoding.
- * A 4K tablet at 3× fits comfortably.
+ * Largest picture the viewer decodes. A PNG of a few KB can declare 60000×60000 pixels and
+ * freeze the tab when painted, so the size in its header is checked before any decoding. The
+ * SDK captures at most 1440 px on the longest side; 4096 px and 12 MP leave room and keep a
+ * decoded picture under ~48 MB on a phone (AUD-16).
  */
-export const MAX_IMAGE_SIDE = 8192;
-export const MAX_IMAGE_PIXELS = 40_000_000;
+export const MAX_IMAGE_SIDE = 4096;
+export const MAX_IMAGE_PIXELS = 12_000_000;
 
 /** Width and height from the IHDR chunk, or null when the bytes are not a well-formed PNG start. */
 export function pngSize(bytes: Uint8Array): { width: number; height: number } | null {
@@ -74,6 +75,25 @@ export function pngSize(bytes: Uint8Array): { width: number; height: number } | 
   if (view.getUint32(8, false) !== 13) return null;
   if (String.fromCharCode(...bytes.subarray(12, 16)) !== 'IHDR') return null;
   return { width: view.getUint32(16, false), height: view.getUint32(20, false) };
+}
+
+const chunkType = (bytes: Uint8Array, at: number): string =>
+  String.fromCharCode(...bytes.subarray(at, at + 4));
+
+/**
+ * A PNG that decodes into one picture of at most 8 bits per channel. 16-bit channels double the
+ * memory, and an animated PNG (an `acTL` chunk before the image data) decodes every frame.
+ * A file cut before its image data is left to the browser, which just fails to show it.
+ */
+function isPlainPng(bytes: Uint8Array): boolean {
+  if ((bytes[24] ?? 0) > 8) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let at = 8; at + 8 <= bytes.length; at += 12 + view.getUint32(at, false)) {
+    const type = chunkType(bytes, at + 4);
+    if (type === 'acTL') return false;
+    if (type === 'IDAT' || type === 'IEND') return true;
+  }
+  return true;
 }
 
 /**
@@ -101,6 +121,8 @@ export function jpegSize(bytes: Uint8Array): { width: number; height: number } |
     if (length < 2) return null;
     const isFrame = marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker);
     if (isFrame) {
+      // 12-bit samples double the memory and few browsers decode them.
+      if (bytes[i + 4] !== 8) return null;
       const height = ((bytes[i + 5] ?? 0) << 8) | (bytes[i + 6] ?? 0);
       const width = ((bytes[i + 7] ?? 0) << 8) | (bytes[i + 8] ?? 0);
       return { width, height };
@@ -118,7 +140,12 @@ const fitsToPaint = (size: { width: number; height: number } | null): boolean =>
   size.height <= MAX_IMAGE_SIDE &&
   size.width * size.height <= MAX_IMAGE_PIXELS;
 
-const isPaintable = (bytes: Uint8Array): boolean => fitsToPaint(pngSize(bytes));
+/** A screenshot or replay PNG that is safe to hand to the browser; the MCP server uses it too. */
+export const isPaintablePng = (bytes: Uint8Array): boolean =>
+  fitsToPaint(pngSize(bytes)) && isPlainPng(bytes);
+
+/** A replay JPEG with a readable size within the limits and 8-bit samples; shared with the MCP. */
+export const isPaintableJpeg = (bytes: Uint8Array): boolean => fitsToPaint(jpegSize(bytes));
 
 /** An MP4 starts with its `ftyp` box; anything else is not given to the video element. */
 const isMp4 = (bytes: Uint8Array): boolean =>
@@ -167,8 +194,8 @@ function cutReplay(tail: Uint8Array, replay: MediaLayout['replay']): ReplayBlobs
   const frames = replay.frames.map((frame) => {
     const bytes = tail.subarray(offset, offset + frame.bytes);
     offset += frame.bytes;
-    const size = frame.format === 'png' ? pngSize(bytes) : jpegSize(bytes);
-    return fitsToPaint(size) ? bytes : null;
+    const paintable = frame.format === 'png' ? isPaintablePng(bytes) : isPaintableJpeg(bytes);
+    return paintable ? bytes : null;
   });
   return frames.some((frame) => frame !== null) ? { format: 'images', frames } : null;
 }
@@ -184,11 +211,11 @@ export function splitMedia(
   layout: MediaLayout
 ): { image: Uint8Array | null; replay: ReplayBlobs | null } {
   const shotLength = layout.screenshotBytes;
-  if (shotLength === null) return { image: isPaintable(media) ? media : null, replay: null };
+  if (shotLength === null) return { image: isPaintablePng(media) ? media : null, replay: null };
   if (shotLength > media.length) return { image: null, replay: null };
   const shot = media.subarray(0, shotLength);
   return {
-    image: isPaintable(shot) ? shot : null,
+    image: isPaintablePng(shot) ? shot : null,
     replay: cutReplay(media.subarray(shotLength), layout.replay),
   };
 }

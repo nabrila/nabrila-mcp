@@ -31,8 +31,16 @@ export const b64 = (text: string) => new Uint8Array(Buffer.from(text, 'base64'))
 export const PNG = b64(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 );
-export const jpeg = (fill: number, length = 40) =>
-  new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...Array.from({ length: length - 4 }, () => fill)]);
+/** SOI, an APP0 segment and a baseline SOF0 (10×20, 8-bit), then `fill`: the viewer measures it. */
+export const jpeg = (fill: number, length = 40) => {
+  const head = [0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00];
+  const sof = [0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 20, 0x00, 10];
+  return new Uint8Array([
+    ...head,
+    ...sof,
+    ...Array.from({ length: length - head.length - sof.length }, () => fill),
+  ]);
+};
 export const mp4 = (length = 64) => {
   const out = new Uint8Array(length);
   out.set([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]); // ....ftypisom
@@ -134,6 +142,7 @@ export async function connect(deps: Partial<ServerDeps> & Pick<ServerDeps, 'fetc
     tmpRoot: deps.tmpRoot ?? '/nonexistent',
     run: deps.run ?? (() => Promise.reject(new Error('not expected'))),
     fetch: deps.fetch,
+    cwd: deps.cwd,
   });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test', version: '0' });

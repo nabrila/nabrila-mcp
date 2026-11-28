@@ -1,0 +1,38 @@
+# Copied from the Nabrila monorepo by scripts/sync-mirror.mjs; edit it there, not here.
+name: Publish to npm
+
+# A tag such as v0.1.1 publishes that version through npm trusted publishing: npm trusts the OIDC
+# token GitHub issues to this run, so no npm token is stored anywhere, and the package gets a
+# provenance statement that ties it to this commit (OPS-08). npm accepts it only once the package
+# settings name this repository, this workflow file and the npm environment.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+
+permissions: {}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: The tag names the version in package.json
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      # Trusted publishing needs npm 11.5.1 or newer.
+      - run: npm install --global npm@11.6.2
+      - run: npm ci --no-audit --no-fund
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm publish --access public

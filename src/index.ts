@@ -9,6 +9,7 @@ const server = createServer({
   fetch: (url, init) => fetch(url, init),
   tmpRoot: join(tmpdir(), 'nabrila-mcp'),
   run: runCommand,
+  cwd: process.cwd(),
 });
 
 await server.connect(new StdioServerTransport());

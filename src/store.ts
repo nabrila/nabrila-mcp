@@ -27,6 +27,7 @@ export class ReportStore {
       ...decrypted,
       id: link.id,
       origin: link.origin,
+      key: link.key,
       expiresAt: download.expiresAt,
       custody: download.custody,
       correlation: correlate(decrypted.manifest.events),

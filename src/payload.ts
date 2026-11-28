@@ -5,7 +5,7 @@
  * JSON as the PNG. Once it cuts the PNG with `screenshotBytes` and splits the replay blobs,
  * this module should be replaced by the shared one.
  */
-import { MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE, pngSize } from '../engine/envelope.ts';
+import { isPaintableJpeg, isPaintablePng } from '../engine/envelope.ts';
 import type { ReportManifest } from '../engine/report-schema.ts';
 
 export type ReplayBlobs =
@@ -22,20 +22,6 @@ export function splitJsonSegment(plain: Uint8Array): { json: Uint8Array; rest: U
   return { json: plain.subarray(4, 4 + jsonLength), rest: plain.subarray(4 + jsonLength) };
 }
 
-/** Same rule as the viewer: a PNG whose header declares a size too large to paint is dropped. */
-function isSafePng(bytes: Uint8Array): boolean {
-  const size = pngSize(bytes);
-  return (
-    size !== null &&
-    size.width > 0 &&
-    size.height > 0 &&
-    size.width <= MAX_IMAGE_SIDE &&
-    size.height <= MAX_IMAGE_SIDE &&
-    size.width * size.height <= MAX_IMAGE_PIXELS
-  );
-}
-
-const isJpeg = (b: Uint8Array) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
 /** ISO BMFF: the first box of an MP4 is `ftyp`. */
 const isMp4 = (b: Uint8Array) =>
   b.length > 8 && String.fromCharCode(b[4] ?? 0, b[5] ?? 0, b[6] ?? 0, b[7] ?? 0) === 'ftyp';
@@ -53,8 +39,10 @@ function replayBlobs(blobs: Uint8Array, meta: ReportManifest['replay']): ReplayB
     if (at + frame.bytes > blobs.length) return null;
     const bytes = blobs.subarray(at, at + frame.bytes);
     at += frame.bytes;
-    // One frame with the wrong length shifts every frame after it: drop the whole replay.
-    if (frame.format === 'jpeg' ? !isJpeg(bytes) : !isSafePng(bytes)) return null;
+    // One frame with the wrong length shifts every frame after it: drop the whole replay. Each
+    // picture follows the viewer's rule (size, megapixels, bit depth, no animation).
+    const paintable = frame.format === 'jpeg' ? isPaintableJpeg(bytes) : isPaintablePng(bytes);
+    if (!paintable) return null;
     frames.push(bytes);
   }
   return { format: 'images', frames };
@@ -67,11 +55,11 @@ function replayBlobs(blobs: Uint8Array, meta: ReportManifest['replay']): ReplayB
 export function splitAttachments(rest: Uint8Array, manifest: ReportManifest): Attachments {
   const cut = manifest.screenshotBytes;
   // Reports made before the replay: everything after the JSON is the screenshot.
-  if (cut === null) return { image: isSafePng(rest) ? rest : null, replay: null };
+  if (cut === null) return { image: isPaintablePng(rest) ? rest : null, replay: null };
   if (cut > rest.length) return { image: null, replay: null };
   const png = rest.subarray(0, cut);
   return {
-    image: cut > 0 && isSafePng(png) ? png : null,
+    image: cut > 0 && isPaintablePng(png) ? png : null,
     replay: replayBlobs(rest.subarray(cut), manifest.replay),
   };
 }

@@ -6,6 +6,16 @@ export function keyFromHash(hash: string): string | null {
   return key ? key : null;
 }
 
+/**
+ * The link to a report, built from its parts and never copied from the address bar: whatever
+ * someone appended after `#k=…` stays out of what is shared or sent to an agent (CL-16). Without
+ * a key it is the internal link, which only opens for members of the team.
+ */
+export function reportLink(origin: string, id: string, key: string | null = null): string {
+  const base = `${origin}/r/${encodeURIComponent(id)}`;
+  return key ? `${base}#k=${encodeURIComponent(key)}` : base;
+}
+
 export type RelativeParts = {
   value: number;
   unit: 'second' | 'minute' | 'hour' | 'day' | 'month';

@@ -16,7 +16,14 @@ export type ProblemCode =
   | 'no_event'
   | 'flutter_missing'
   | 'symbols_missing'
-  | 'symbolize_failed';
+  | 'symbolize_failed'
+  | 'git_missing'
+  | 'not_a_repo'
+  | 'unknown_commit'
+  | 'ambiguous_commit'
+  | 'repo_missing'
+  | 'repo_outside'
+  | 'status_refused';
 
 export class ReportError extends Error {
   readonly code: ProblemCode;

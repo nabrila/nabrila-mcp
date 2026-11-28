@@ -3,7 +3,13 @@
  * numbered, failures marked, a count per view and the first failure (prd.md, RF-08).
  * Pure: no DOM, no Svelte.
  */
-import type { HttpEvent, LogEvent, ReportEvent, TapEvent } from './report-schema';
+import {
+  isPlacedTap,
+  type HttpEvent,
+  type LogEvent,
+  type PlacedTap,
+  type ReportEvent,
+} from './report-schema';
 
 /** How many of the last taps are numbered over the screenshot. */
 export const NUMBERED_TAPS = 5;
@@ -61,6 +67,25 @@ export function inView(row: Row, view: ViewId): boolean {
   }
 }
 
+/**
+ * Whether a row holds what was typed in the panel's search: a request's method, URL or status,
+ * a log's message or stack trace, a screen's route or a touch's element. Case does not count.
+ */
+export function rowMatches(row: Row, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (needle === '') return true;
+  const e = row.event;
+  const haystack =
+    e.kind === 'http'
+      ? `${e.method} ${e.sanitizedUrl} ${e.statusCode ?? ''}`
+      : e.kind === 'log'
+        ? `${e.message}\n${e.stackTrace ?? ''}`
+        : e.kind === 'navigation'
+          ? e.toRoute
+          : (e.targetHint ?? '');
+  return haystack.toLowerCase().includes(needle);
+}
+
 function viewOf(event: ReportEvent): CountedView | null {
   if (event.kind === 'http') return 'network';
   if (event.kind === 'log') return 'console';
@@ -76,8 +101,9 @@ export function correlate(events: readonly ReportEvent[]): Correlation {
     .map(({ event }) => event);
 
   const tapIds: number[] = [];
+  // A tap inside a mask has no position, so it gets no marker over the screenshot.
   sorted.forEach((event, id) => {
-    if (event.kind === 'tap') tapIds.push(id);
+    if (event.kind === 'tap' && isPlacedTap(event)) tapIds.push(id);
   });
   const numbered = new Map(
     tapIds.slice(-NUMBERED_TAPS).map((id, position) => [id, position + 1] as const)
@@ -118,10 +144,10 @@ export function correlate(events: readonly ReportEvent[]): Correlation {
 /** The numbered taps, in order, for the markers over the screenshot. */
 export function numberedTaps(
   rows: readonly Row[]
-): { number: number; rowId: number; tap: TapEvent }[] {
-  const out: { number: number; rowId: number; tap: TapEvent }[] = [];
+): { number: number; rowId: number; tap: PlacedTap }[] {
+  const out: { number: number; rowId: number; tap: PlacedTap }[] = [];
   for (const row of rows) {
-    if (row.event.kind === 'tap' && row.tapNumber !== null) {
+    if (row.event.kind === 'tap' && isPlacedTap(row.event) && row.tapNumber !== null) {
       out.push({ number: row.tapNumber, rowId: row.id, tap: row.event });
     }
   }

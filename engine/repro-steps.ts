@@ -5,12 +5,14 @@
  * Pure: no DOM, no Svelte, no messages.
  */
 import type { ReportEvent, ReportManifest } from './report-schema';
+import { headOf } from './safe-text';
 import { isFailedLog, isFailedRequest } from './timeline-correlator';
 
 export type ReproStep =
   | { kind: 'start'; route: string | null }
   | { kind: 'open'; route: string; back: boolean }
-  | { kind: 'tap'; target: string | null; times: number }
+  /** `masked`: inside `NabrilaMask`, where the SDK keeps neither the label nor the position. */
+  | { kind: 'tap'; target: string | null; times: number; masked?: true }
   | { kind: 'request'; method: string; url: string; status: number | null }
   | { kind: 'error'; message: string }
   | { kind: 'report'; route: string | null };
@@ -31,7 +33,7 @@ function shortUrl(url: string): string {
   }
 }
 
-const firstLine = (text: string): string => text.split('\n')[0].slice(0, 160);
+const firstLine = (text: string): string => headOf(text.split('\n')[0], 160);
 
 export function buildReproSteps(manifest: ReportManifest): ReproStep[] {
   const events = manifest.events;
@@ -48,7 +50,12 @@ export function buildReproSteps(manifest: ReportManifest): ReproStep[] {
     if (!step) continue;
     const last = steps[steps.length - 1];
     // The same tap again and again is one step: "tapped Pay (3 times)".
-    if (step.kind === 'tap' && last.kind === 'tap' && last.target === step.target) {
+    if (
+      step.kind === 'tap' &&
+      last.kind === 'tap' &&
+      last.target === step.target &&
+      last.masked === step.masked
+    ) {
       last.times += 1;
       continue;
     }
@@ -68,7 +75,9 @@ function stepOf(event: ReportEvent, seenErrors: Set<string>): ReproStep | null {
         back: event.action === 'pop',
       };
     case 'tap':
-      return { kind: 'tap', target: event.targetHint, times: 1 };
+      return event.xNorm === null && event.targetHint === null
+        ? { kind: 'tap', target: null, times: 1, masked: true }
+        : { kind: 'tap', target: event.targetHint, times: 1 };
     case 'http':
       return isFailedRequest(event)
         ? {
@@ -97,7 +106,11 @@ export function reproStepText(step: ReproStep): string {
     case 'open':
       return step.back ? `Go back to ${step.route}` : `Go to ${step.route}`;
     case 'tap': {
-      const what = step.target ? `Tap "${step.target}"` : 'Tap the screen';
+      const what = step.target
+        ? `Tap "${step.target}"`
+        : step.masked
+          ? 'Tap a protected area'
+          : 'Tap the screen';
       return step.times > 1 ? `${what} (${step.times} times)` : what;
     }
     case 'request':

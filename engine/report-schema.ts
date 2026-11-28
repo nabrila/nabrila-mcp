@@ -5,14 +5,21 @@
  */
 
 import { MAX_IMAGE_SIDE } from './envelope';
+import { clip, oneLine, visibleText } from './safe-text';
 
 export type TapEvent = {
   kind: 'tap';
   tMs: number;
-  xNorm: number;
-  yNorm: number;
+  /** Null for a tap inside `NabrilaMask`: the SDK keeps no position there (CL-05). */
+  xNorm: number | null;
+  yNorm: number | null;
   targetHint: string | null;
 };
+/** A tap with its position, the only kind that can be drawn over the screenshot. */
+export type PlacedTap = TapEvent & { xNorm: number; yNorm: number };
+
+export const isPlacedTap = (tap: TapEvent): tap is PlacedTap =>
+  tap.xNorm !== null && tap.yNorm !== null;
 export type NavigationEvent = {
   kind: 'navigation';
   tMs: number;
@@ -101,6 +108,8 @@ export type ReportManifest = {
     flutterVersion: string | null;
     sdkVersion: string;
     activeRoute: string | null;
+    /** The git commit the build came from (`--dart-define=NABRILA_COMMIT`), lowercase hex. */
+    commit: string | null;
   };
   device: {
     platform: string;
@@ -125,38 +134,80 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 /**
- * Characters that are invisible or reorder text: controls (except tab and line breaks), bidi
- * overrides, zero-width marks and Unicode tags. They let a report show one thing and hold another
- * ("Trojan Source"), or hide instructions for a coding agent in text that looks harmless.
- * ZWJ and ZWNJ stay: emoji and several scripts need them.
+ * A text field, cleaned and capped. Flat fields (names, versions, routes, URLs, headers) never
+ * hold a line break: they end up on one line of a prompt, an issue or a shell command, where a
+ * break could start a heading, an instruction or a new command (AUD-09, AUD-11).
  */
-const HIDDEN_CHARS =
-  // oxlint-disable-next-line no-control-regex -- matching controls is the point
-  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f­؜᠎​‎‏‪-‮⁠-⁤⁦-⁯﻿￹-￻]|\udb40[\udc00-\udc7f]/g;
-
-/** Removes the characters above; exported for the tests. */
-export const visibleText = (value: string): string => value.replace(HIDDEN_CHARS, '');
-
-const text = (v: unknown, max: number): string | null => {
+const text = (v: unknown, max: number, flat = false): string | null => {
   if (typeof v !== 'string') return null;
   const clean = visibleText(v);
-  if (clean.length <= max) return clean;
-  // Never leave half of an emoji at the cut.
-  const head = clean.slice(0, max);
-  return `${/[\ud800-\udbff]$/.test(head) ? head.slice(0, -1) : head}…`;
+  return clip(flat ? oneLine(clean) : clean, max);
 };
+const single = (v: unknown, max: number): string | null => text(v, max, true);
+
+/** A git commit id: 7 to 40 hex characters. Anything else is dropped, never shown. */
+const COMMIT_RX = /^[0-9a-f]{7,40}$/;
+const commitOf = (v: unknown): string | null =>
+  typeof v === 'string' && COMMIT_RX.test(v.trim().toLowerCase()) ? v.trim().toLowerCase() : null;
+
+/** An HTTP method as curl and the agent see it: letters only, so it cannot carry anything else. */
+const METHOD = /^[A-Z]{1,16}$/;
+/** A header name is an RFC 9110 token: no `:`, no space, no `@` (curl reads `-H @file`). */
+export const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
 function headers(v: unknown): [string, string][] {
   if (!isObj(v)) return [];
   const out: [string, string][] = [];
   for (const [name, value] of Object.entries(v).slice(0, 50)) {
-    const shown = text(value, 1000);
-    const label = text(name, 100);
-    if (shown !== null && label) out.push([label, shown]);
+    const shown = single(value, 1000);
+    const label = single(name, 100);
+    if (shown !== null && label && HEADER_NAME.test(label)) out.push([label, shown]);
   }
   return out;
 }
+
+/**
+ * Layout widgets an SDK names when a tap lands on no control (`Scrollable`, `Scaffold`):
+ * they tell a reader nothing, so such a tap reads as a touch on the screen.
+ */
+const LAYOUT_TARGETS = new Set([
+  'Align',
+  'AnimatedBuilder',
+  'Builder',
+  'Center',
+  'Column',
+  'Container',
+  'CupertinoPageScaffold',
+  'CustomScrollView',
+  'DecoratedBox',
+  'Expanded',
+  'Flexible',
+  'GridView',
+  'LayoutBuilder',
+  'ListView',
+  'Material',
+  'MaterialApp',
+  'NestedScrollView',
+  'NotificationListener',
+  'Padding',
+  'PageView',
+  'RepaintBoundary',
+  'Row',
+  'SafeArea',
+  'Scaffold',
+  'Scrollable',
+  'SingleChildScrollView',
+  'SizedBox',
+  'Stack',
+  'Viewport',
+]);
+
+const tapTarget = (v: unknown): string | null => {
+  const hint = single(v, 80);
+  return hint !== null && LAYOUT_TARGETS.has(hint) ? null : hint;
+};
 
 function event(v: unknown): ReportEvent | null {
   if (!isObj(v)) return null;
@@ -164,17 +215,21 @@ function event(v: unknown): ReportEvent | null {
   if (tMs === null || tMs < 0) return null;
   switch (v.kind) {
     case 'tap': {
+      const targetHint = tapTarget(v.targetHint);
+      // Inside a mask the SDK sends both coordinates as null: kept, with no position.
+      if (v.xNorm === null && v.yNorm === null) {
+        return { kind: 'tap', tMs, xNorm: null, yNorm: null, targetHint };
+      }
       const x = num(v.xNorm);
       const y = num(v.yNorm);
       if (x === null || y === null) return null;
-      const targetHint = text(v.targetHint, 80);
       return { kind: 'tap', tMs, xNorm: clamp01(x), yNorm: clamp01(y), targetHint };
     }
     case 'navigation': {
-      const toRoute = text(v.toRoute, 300);
+      const toRoute = single(v.toRoute, 300);
       if (toRoute === null) return null;
-      const action = text(v.action, 40) ?? 'push';
-      return { kind: 'navigation', tMs, action, fromRoute: text(v.fromRoute, 300), toRoute };
+      const action = single(v.action, 40) ?? 'push';
+      return { kind: 'navigation', tMs, action, fromRoute: single(v.fromRoute, 300), toRoute };
     }
     case 'log': {
       const message = text(v.message, 4000);
@@ -183,14 +238,14 @@ function event(v: unknown): ReportEvent | null {
       return { kind: 'log', tMs, level, message, stackTrace: text(v.stackTrace, 16_000) };
     }
     case 'http': {
-      const method = text(v.method, 16);
-      const sanitizedUrl = text(v.sanitizedUrl, 2000);
-      if (method === null || sanitizedUrl === null) return null;
+      const method = single(v.method, 16)?.toUpperCase() ?? null;
+      const sanitizedUrl = single(v.sanitizedUrl, 2000);
+      if (method === null || !METHOD.test(method) || sanitizedUrl === null) return null;
       const status = num(v.statusCode);
       return {
         kind: 'http',
         tMs,
-        method: method.toUpperCase(),
+        method,
         sanitizedUrl,
         statusCode: status !== null && status >= 100 && status <= 599 ? Math.trunc(status) : null,
         durationMs: Math.max(0, num(v.durationMs) ?? 0),
@@ -214,7 +269,7 @@ function element(v: unknown): PointedElement | null {
   if (x === null || y === null) return null;
   let source: PointedElement['source'] = null;
   if (isObj(v.source)) {
-    const file = text(v.source.file, 300);
+    const file = single(v.source.file, 300);
     const line = num(v.source.line);
     if (file && line !== null && line >= 1) {
       const column = num(v.source.column);
@@ -228,8 +283,8 @@ function element(v: unknown): PointedElement | null {
   return {
     xNorm: clamp01(x),
     yNorm: clamp01(y),
-    widget: text(v.widget, 120),
-    label: text(v.label, 200),
+    widget: single(v.widget, 120),
+    label: single(v.label, 200),
     source,
   };
 }
@@ -238,7 +293,7 @@ function context(v: unknown): [string, string][] {
   if (!isObj(v)) return [];
   const out: [string, string][] = [];
   for (const [key, value] of Object.entries(v).slice(0, MAX_CONTEXT)) {
-    const label = text(key, 60);
+    const label = single(key, 60);
     const shown =
       typeof value === 'number' || typeof value === 'boolean' ? String(value) : text(value, 500);
     if (label && shown !== null) out.push([label, shown]);
@@ -285,12 +340,12 @@ function replay(v: unknown): ReplayMeta | null {
 /** Null when the JSON is not a version 1 manifest with its required fields. */
 export function parseManifest(value: unknown): ReportManifest | null {
   if (!isObj(value) || value.schemaVersion !== 1) return null;
-  const capturedAt = text(value.capturedAt, 40);
+  const capturedAt = single(value.capturedAt, 40);
   const { app, device } = value;
   if (capturedAt === null || Number.isNaN(Date.parse(capturedAt))) return null;
   if (!isObj(app) || !isObj(device)) return null;
-  const appName = text(app.appName, 100);
-  const platform = text(device.platform, 40);
+  const appName = single(app.appName, 100);
+  const platform = single(device.platform, 40);
   if (appName === null || platform === null) return null;
   const note = text(typeof value.note === 'string' ? value.note.trim() : null, 1000);
   const events = (Array.isArray(value.events) ? value.events : [])
@@ -308,20 +363,21 @@ export function parseManifest(value: unknown): ReportManifest | null {
     replay: replay(value.replay),
     app: {
       appName,
-      appVersion: text(app.appVersion, 40) ?? '',
-      buildNumber: text(app.buildNumber, 40) ?? '',
-      flutterVersion: text(app.flutterVersion, 40),
-      sdkVersion: text(app.sdkVersion, 40) ?? '',
-      activeRoute: text(app.activeRoute, 300),
+      appVersion: single(app.appVersion, 40) ?? '',
+      buildNumber: single(app.buildNumber, 40) ?? '',
+      flutterVersion: single(app.flutterVersion, 40),
+      sdkVersion: single(app.sdkVersion, 40) ?? '',
+      activeRoute: single(app.activeRoute, 300),
+      commit: commitOf(app.commit),
     },
     device: {
       platform,
-      osVersion: text(device.osVersion, 80) ?? '',
+      osVersion: single(device.osVersion, 80) ?? '',
       logicalWidth: num(device.logicalWidth) ?? 0,
       logicalHeight: num(device.logicalHeight) ?? 0,
       pixelRatio: num(device.pixelRatio) ?? 1,
       textScaleFactor: num(device.textScaleFactor) ?? 1,
-      locale: text(device.locale, 20),
+      locale: single(device.locale, 20),
     },
     events,
   };

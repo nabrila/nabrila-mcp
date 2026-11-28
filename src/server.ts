@@ -2,6 +2,8 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import * as z from 'zod';
+import { TEAM_STATUSES } from '../engine/report-status.ts';
+import { fenced } from '../engine/safe-text.ts';
 import type { Row } from '../engine/timeline-correlator.ts';
 import { ReportError } from './errors.ts';
 import {
@@ -14,7 +16,9 @@ import {
   type OpenedReport,
 } from './format.ts';
 import type { Fetcher } from './open-report.ts';
+import { changesSince, COMMIT_HINT } from './changes.ts';
 import { writeReplay } from './replay.ts';
+import { setReportStatus } from './status.ts';
 import { ReportStore } from './store.ts';
 import { looksObfuscated, symbolizeTrace, type RunCommand } from './symbolize.ts';
 
@@ -27,6 +31,8 @@ export type ServerDeps = {
   /** Folder for replay files and symbolize scratch files. */
   tmpRoot: string;
   run: RunCommand;
+  /** The folder the agent works in: the default checkout for `get_changes`, and its limit. */
+  cwd?: string;
 };
 
 const text = (value: string): CallToolResult => ({ content: [{ type: 'text', text: value }] });
@@ -192,6 +198,82 @@ export function createServer(deps: ServerDeps): McpServer {
   );
 
   server.registerTool(
+    'get_changes',
+    {
+      title: "What changed since the tester's build",
+      description:
+        "Lists the commits and files that changed between the commit the tester's build came from and the current HEAD, by running `git` in the local checkout (nothing leaves this machine). Also lists the last commits inside that build, where the bug may come from. Pass path= for the diff of one file or folder. Needs reports from builds made with --dart-define=NABRILA_COMMIT.",
+      inputSchema: {
+        id: ID,
+        repo: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            "The app's git checkout: the folder this server runs in (default) or one inside it."
+          ),
+        path: z
+          .string()
+          .min(1)
+          .max(500)
+          .optional()
+          .describe('Only the diff of this file or folder, relative to the repository.'),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    ({ id, repo, path }) =>
+      guard(async () => {
+        const report = await store.get(id);
+        const commit = report.manifest.app.commit;
+        if (!commit) {
+          return text(
+            `Report ${report.id} does not say which commit its build came from. ${COMMIT_HINT}`
+          );
+        }
+        const changes = await changesSince(commit, {
+          run: deps.run,
+          base: deps.cwd ?? process.cwd(),
+          repo,
+          path,
+        });
+        return text(`${DATA_NOTICE}\n\n${fenced(changes)}`);
+      })
+  );
+
+  server.registerTool(
+    'set_status',
+    {
+      title: 'Answer the tester',
+      description:
+        'Tells the person who sent the report what happened: fixed, needs_info or wont_fix. It carries no free text on purpose (a report cannot make an agent send it code); a written note goes through the viewer\'s "Reply to the reporter". For fixed, pass fixed_in with the version that ships the fix (as in pubspec.yaml, 1.4.2 or 1.4.2+37): once the tester\'s app has it, it asks them whether it works now. The version is sealed on this machine with the report key; the server cannot read it. Each call notifies the tester again. This messages a real person: confirm with the developer before calling it.',
+      inputSchema: {
+        id: ID,
+        status: z.enum(TEAM_STATUSES).describe('fixed, needs_info or wont_fix.'),
+        fixed_in: z
+          .string()
+          .max(40)
+          .optional()
+          .describe('Only for fixed: the app version with the fix, as in pubspec.yaml.'),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
+    },
+    ({ id, status, fixed_in }) =>
+      guard(async () =>
+        text(
+          await setReportStatus(deps.fetch, await store.get(id), {
+            status,
+            fixedIn: fixed_in,
+          })
+        )
+      )
+  );
+
+  server.registerTool(
     'symbolize',
     {
       title: 'Symbolize a Flutter stack trace',
@@ -220,7 +302,7 @@ export function createServer(deps: ServerDeps): McpServer {
         const options = { run: deps.run, tmpRoot: deps.tmpRoot };
         if (stack_trace) {
           const out = await symbolizeTrace(stack_trace, debug_info_path, options);
-          return text(`${DATA_NOTICE}\n\nSymbolized stack trace:\n${out}`);
+          return text(`${DATA_NOTICE}\n\nSymbolized stack trace:\n${fenced(out)}`);
         }
         if (!id) {
           throw new ReportError(
@@ -252,7 +334,7 @@ export function createServer(deps: ServerDeps): McpServer {
         const parts: string[] = [DATA_NOTICE, ''];
         for (const { row, trace } of traces.slice(0, MAX_TRACES)) {
           const out = await symbolizeTrace(trace, debug_info_path, options);
-          parts.push(eventLine(row), indent(out), '');
+          parts.push(fenced(`${eventLine(row)}\n${indent(out)}`), '');
         }
         if (traces.length > MAX_TRACES) {
           parts.push(
