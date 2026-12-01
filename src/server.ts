@@ -2,7 +2,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import * as z from 'zod';
-import { TEAM_STATUSES } from '../engine/report-status.ts';
 import { fenced } from '../engine/safe-text.ts';
 import type { Row } from '../engine/timeline-correlator.ts';
 import { ReportError } from './errors.ts';
@@ -18,11 +17,10 @@ import {
 import type { Fetcher } from './open-report.ts';
 import { changesSince, COMMIT_HINT } from './changes.ts';
 import { writeReplay } from './replay.ts';
-import { setReportStatus } from './status.ts';
 import { ReportStore } from './store.ts';
 import { looksObfuscated, symbolizeTrace, type RunCommand } from './symbolize.ts';
 
-export const VERSION = '0.1.2';
+export const VERSION = '0.1.3';
 
 const MAX_TRACES = 5;
 
@@ -238,39 +236,6 @@ export function createServer(deps: ServerDeps): McpServer {
         });
         return text(`${DATA_NOTICE}\n\n${fenced(changes)}`);
       })
-  );
-
-  server.registerTool(
-    'set_status',
-    {
-      title: 'Answer the tester',
-      description:
-        'Tells the person who sent the report what happened: fixed, needs_info or wont_fix. It carries no free text on purpose (a report cannot make an agent send it code); a written note goes through the viewer\'s "Reply to the reporter". For fixed, pass fixed_in with the version that ships the fix (as in pubspec.yaml, 1.4.2 or 1.4.2+37): once the tester\'s app has it, it asks them whether it works now. The version is sealed on this machine with the report key; the server cannot read it. Each call notifies the tester again. This messages a real person: confirm with the developer before calling it.',
-      inputSchema: {
-        id: ID,
-        status: z.enum(TEAM_STATUSES).describe('fixed, needs_info or wont_fix.'),
-        fixed_in: z
-          .string()
-          .max(40)
-          .optional()
-          .describe('Only for fixed: the app version with the fix, as in pubspec.yaml.'),
-      },
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: false,
-        openWorldHint: true,
-      },
-    },
-    ({ id, status, fixed_in }) =>
-      guard(async () =>
-        text(
-          await setReportStatus(deps.fetch, await store.get(id), {
-            status,
-            fixedIn: fixed_in,
-          })
-        )
-      )
   );
 
   server.registerTool(

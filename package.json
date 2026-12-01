@@ -1,6 +1,6 @@
 {
   "name": "@nabrila/mcp",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Local MCP server that opens Nabrila bug reports on your machine, so coding agents can read them while the server never sees the key.",
   "type": "module",
   "license": "MIT",

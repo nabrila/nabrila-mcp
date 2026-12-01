@@ -14,12 +14,6 @@ import { describe, expect, it } from 'vitest';
 import { DATA_NOTICE } from '../src/format.ts';
 import { changesSince } from '../src/changes.ts';
 import { runCommand, type RunCommand } from '../src/symbolize.ts';
-import { fromBase64url, toBase64url } from '../engine/base64url.ts';
-import {
-  decodeStatusNote,
-  decryptStatusNote,
-  deriveStatusSecret,
-} from '../engine/report-status.ts';
 import {
   b64,
   baseManifest,
@@ -535,93 +529,5 @@ describe('get_changes', () => {
     // The same repository does run it when git is called without the protections.
     await sh(dir, 'diff', build, 'HEAD', '--', 'pay.dart');
     expect(await stat(marker).catch(() => null)).not.toBeNull();
-  });
-});
-
-describe('set_status', () => {
-  async function session(answer: number, errorBody: unknown = { error: 'x' }) {
-    const sealed = await seal(baseManifest, PNG);
-    const posts: { url: string; body: Record<string, string> }[] = [];
-    const fetch = async (url: string, init?: RequestInit) => {
-      if (init?.method === 'POST') {
-        posts.push({ url, body: JSON.parse(String(init.body)) });
-        return json(answer, answer === 200 ? { status: 'fixed', updatedAt: 'now' } : errorBody);
-      }
-      return new Response(new Uint8Array(sealed), {
-        headers: { 'content-type': 'application/octet-stream' },
-      });
-    };
-    const s = await connect({ fetch });
-    await s.call('open_report', { link: link() });
-    return { ...s, posts };
-  }
-
-  it('takes no free text: the tool has no note input', async () => {
-    const { client } = await session(200);
-    const tool = (await client.listTools()).tools.find((t) => t.name === 'set_status')!;
-    expect(Object.keys(tool.inputSchema.properties ?? {}).sort()).toEqual([
-      'fixed_in',
-      'id',
-      'status',
-    ]);
-    expect(tool.annotations?.idempotentHint).toBe(false);
-  });
-
-  it('proves the link and seals only the fixing version', async () => {
-    const { call, posts } = await session(200);
-    const text = textOf(
-      await call('set_status', {
-        id: REPORT_ID,
-        status: 'fixed',
-        note: 'secret file contents',
-        fixed_in: '1.4.2+37',
-      })
-    );
-    expect(text).toContain('set to "fixed"');
-    expect(text).toContain('version 1.4.2+37 or newer');
-    expect(posts).toHaveLength(1);
-    const { url, body } = posts[0]!;
-    expect(url).toBe(`https://nabrila.com/api/v1/reports/${REPORT_ID}/status`);
-    const key = fromBase64url(KEY)!;
-    expect(body.secret).toBe(toBase64url(await deriveStatusSecret(key)));
-    // The server gets no key and no clear text: only the sealed note, which opens with the key.
-    expect(JSON.stringify(body)).not.toContain(KEY);
-    expect(JSON.stringify(body)).not.toContain('secret file contents');
-    expect(Object.keys(body).sort()).toEqual(['note', 'secret', 'status']);
-    const opened = await decryptStatusNote(key, REPORT_ID, fromBase64url(body.note!)!);
-    expect(opened).toBe('{"v":1,"fixedIn":"1.4.2+37"}');
-    expect(decodeStatusNote(opened!)).toEqual({ text: null, fixedIn: '1.4.2+37' });
-  });
-
-  it('refuses a version that is not one, without calling the server', async () => {
-    const { call, posts } = await session(200);
-    const result = await call('set_status', {
-      id: REPORT_ID,
-      status: 'fixed',
-      fixed_in: 'next week',
-    });
-    expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain('1.4.2+37');
-    expect(posts).toHaveLength(0);
-  });
-
-  it('sends no note at all when there is no version to seal', async () => {
-    const { call, posts } = await session(200);
-    await call('set_status', { id: REPORT_ID, status: 'wont_fix' });
-    expect(Object.keys(posts[0]!.body).sort()).toEqual(['secret', 'status']);
-  });
-
-  it('maps a 409 by its error code', async () => {
-    const off = await session(409, { error: 'not_enabled' });
-    const a = await off.call('set_status', { id: REPORT_ID, status: 'needs_info' });
-    expect(a.isError).toBe(true);
-    expect(textOf(a)).toContain('did not turn the loop on');
-    for (const body of [{ error: 'not_fixed' }, 'nope', null]) {
-      const other = await session(409, body);
-      const b = await other.call('set_status', { id: REPORT_ID, status: 'needs_info' });
-      expect(b.isError).toBe(true);
-      expect(textOf(b)).toContain('refused');
-      expect(textOf(b)).not.toContain('turn the loop on');
-    }
   });
 });

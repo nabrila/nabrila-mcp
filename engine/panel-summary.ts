@@ -11,8 +11,6 @@ export interface PanelCounts {
   /** Reports counted this month, and the plan's monthly quota. */
   used: number;
   quota: number;
-  /** Live reports still open or reopened by the tester (D29). */
-  unresolved: number;
   /** Active apps. */
   apps: number;
   /** Whether any report ever arrived, live or not: the SDK is wired up. */

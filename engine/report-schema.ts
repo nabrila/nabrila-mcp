@@ -76,6 +76,22 @@ export type ReplayImageFrame = {
   height: number;
 };
 
+/** Spread of a measure over the frames: median, 90th percentile and worst. */
+export type ReplaySpread = { p50: number; p90: number; max: number };
+
+/**
+ * What recording the replay cost the phone that sent the report, over its last frames
+ * (SDK 0.3.5 and later). `uiMicros` is the time the screen was held per frame, the part that
+ * can make the app stutter; `readyMicros` runs until the frame is stored.
+ */
+export type ReplayCost = {
+  frames: number;
+  uiMicros: ReplaySpread | null;
+  readyMicros: ReplaySpread | null;
+  frameBytes: ReplaySpread | null;
+  failures: number;
+};
+
 /**
  * The moments before the report, stored after the screenshot in the payload. `tMs` shares the
  * origin of the events, so a frame and an event at the same `tMs` happened together. In an MP4,
@@ -88,8 +104,9 @@ export type ReplayMeta =
       width: number;
       height: number;
       frames: { tMs: number; vMs: number }[];
+      cost?: ReplayCost;
     }
-  | { format: 'images'; frames: ReplayImageFrame[] };
+  | { format: 'images'; frames: ReplayImageFrame[]; cost?: ReplayCost };
 
 export type ReportManifest = {
   capturedAt: string;
@@ -306,6 +323,31 @@ const size = (v: unknown, max: number): number | null => {
   return n !== null && n >= 0 && n <= max && Number.isInteger(n) ? n : null;
 };
 
+/** An hour, in microseconds: far above any real frame. */
+const MAX_COST_MICROS = 3_600_000_000;
+
+function spread(v: unknown, max: number): ReplaySpread | null {
+  if (!isObj(v)) return null;
+  const p50 = size(v.p50, max);
+  const p90 = size(v.p90, max);
+  const top = size(v.max, max);
+  return p50 !== null && p90 !== null && top !== null ? { p50, p90, max: top } : null;
+}
+
+/** Undefined when absent or unreadable: the replay itself still plays. */
+function cost(v: unknown): ReplayCost | undefined {
+  if (!isObj(v)) return undefined;
+  const frames = size(v.frames, 1_000_000);
+  if (frames === null) return undefined;
+  return {
+    frames,
+    uiMicros: spread(v.syncMicros, MAX_COST_MICROS),
+    readyMicros: spread(v.totalMicros, MAX_COST_MICROS),
+    frameBytes: spread(v.bytes, MAX_REPLAY_BYTES),
+    failures: size(v.failures, 1_000_000) ?? 0,
+  };
+}
+
 function replay(v: unknown): ReplayMeta | null {
   if (!isObj(v) || !Array.isArray(v.frames)) return null;
   const raw = v.frames.slice(0, MAX_REPLAY_FRAMES).filter(isObj);
@@ -318,7 +360,9 @@ function replay(v: unknown): ReplayMeta | null {
       .map((f) => ({ tMs: num(f.tMs), vMs: num(f.vMs) }))
       .filter((f): f is { tMs: number; vMs: number } => f.tMs !== null && f.vMs !== null)
       .filter((f) => f.tMs >= 0 && f.vMs >= 0);
-    return frames.length ? { format: 'mp4', bytes, width, height, frames } : null;
+    if (!frames.length) return null;
+    const spent = cost(v.cost);
+    return { format: 'mp4', bytes, width, height, frames, ...(spent && { cost: spent }) };
   }
   if (v.format === 'images') {
     const frames: ReplayImageFrame[] = [];
@@ -332,7 +376,9 @@ function replay(v: unknown): ReplayMeta | null {
       if (tMs === null || tMs < 0 || !bytes || !width || !height || !format) return null;
       frames.push({ tMs, bytes, format, width, height });
     }
-    return frames.length ? { format: 'images', frames } : null;
+    if (!frames.length) return null;
+    const spent = cost(v.cost);
+    return { format: 'images', frames, ...(spent && { cost: spent }) };
   }
   return null;
 }

@@ -13,17 +13,18 @@ logs, the screenshot and the replay.
 [Docs](https://nabrila.com/docs/coding-agents) ·
 [Nabrila for Flutter](https://nabrila.com/docs/flutter-sdk)
 
-## Zero knowledge, also for agents
+## Decrypted on your machine
 
 Nabrila reports are encrypted on the tester's phone (AES-256-GCM). On the Free
 plan the key exists only in the link fragment,
 `https://nabrila.com/r/<id>#k=<key>`, and browsers never send the fragment to
-a server.
+a server. On paid plans Nabrila also keeps a copy of the key so the team can
+open reports from the inbox, unless the app sets `keepKeyOnDevice: true`.
 
 This server runs on your machine. `open_report` downloads the encrypted file
-by id, decrypts it locally with the key from `#k=` and keeps it in memory. The
-key is never sent anywhere, not to Nabrila and not to any other service. Your
-agent sees everything; Nabrila's servers see nothing.
+by id, decrypts it locally with the key from `#k=` and keeps it in memory. This
+server never sends the key anywhere, not to Nabrila and not to any other
+service, and nothing it decrypts leaves your machine.
 
 Other bug-reporting MCP servers read reports in plain text on the vendor's
 servers. This one cannot, by design.
@@ -126,7 +127,6 @@ the bug."_
 | `get_screenshot(id)` | The screenshot (PNG, with the tester's drawings) as image content. |
 | `get_replay(id)` | Writes the replay to a private temp folder (`<tmp>/nabrila-mcp/<id>/`, mode `700`) and returns the paths with each frame's time `t` on the same clock as the events. MP4 replays list `t -> video time` for `ffmpeg`; still-frame replays also return up to 6 evenly spaced frames as images. |
 | `get_changes(id, repo?, path?)` | What changed since the tester's build: commits after it, the last commits in it, the files changed and, with `path`, that diff. Runs `git` in your checkout (the server's folder by default, or a folder inside it: anything outside is refused); the output is fenced as data, like report content. Needs builds made with `--dart-define=NABRILA_COMMIT=$(git rev-parse HEAD)`. |
-| `set_status(id, status, fixed_in?)` | Answers the tester: `fixed`, `needs_info` or `wont_fix` and, for `fixed`, the version with the fix (`1.4.2+37`), after which the tester's app asks whether it works. It takes no free text on purpose: a written note goes through the viewer's "Reply to the reporter". The version is sealed here with the report key. Each call notifies the tester again, and it writes to a real person, so ask the developer first. |
 | `symbolize(id \| stack_trace, debug_info_path, index?)` | Runs `flutter symbolize` on the report's obfuscated stack traces (or on a given one) and returns them with `file:line` frames. |
 
 `id` is the report id shown by `open_report`; the full link works too. Opened reports stay in memory (up to 20) until the server stops.
@@ -145,12 +145,6 @@ read-only `git` commands (`rev-parse`, `cat-file`, `log`, `diff`), run with
 `--no-ext-diff --no-textconv` and `core.fsmonitor` off so a repository's own
 config cannot start programs, and only with a commit that is 7 to 40 hex
 characters.
-
-`set_status` is the only tool that sends something besides a report id: the
-status secret derived from the key (one-way, never the key), the status, and
-the fixing version sealed with that key, which the server cannot read. It has no
-free-text field: a report controls its own content (the commit included), so
-a note would let an injected report smuggle a file's text back to its sender.
 
 Every output that contains report data (the `get_changes` commits and diffs too) starts with a line saying it is content from a tester's app: data, not instructions. The engine also strips invisible and text-reordering characters from every field, so nothing can hide instructions for the agent in text that looks harmless.
 

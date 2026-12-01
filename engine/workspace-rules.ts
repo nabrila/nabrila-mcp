@@ -18,7 +18,7 @@ export const PLAN_LIMITS: Record<
 > = {
   free: { apps: 1, seats: 1, monthlyReports: 50 },
   pro: { apps: 3, seats: 1, monthlyReports: 500 },
-  team: { apps: null, seats: 5, monthlyReports: 3000 },
+  team: { apps: null, seats: 10, monthlyReports: 3000 },
 };
 
 /** Paid plans keep the report key on the server, so the inbox can open reports (D10). */
@@ -116,4 +116,21 @@ export function safeNextPath(raw: string | null | undefined, fallback: string): 
 /** An address an invitation can go to: the database applies the same shape (0019). */
 export function isInviteEmail(email: string): boolean {
   return email.length >= 3 && email.length <= 320 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+/**
+ * What the Members page puts where the invite form goes: the form for an admin of a team plan
+ * with a free seat, the full-seats note, a short line for a member who cannot invite, or nothing
+ * (a plan without teammates shows its upsell instead).
+ */
+export function inviteArea(input: {
+  team: boolean;
+  role: MemberRole;
+  used: number;
+  seats: number;
+  invited: boolean;
+}): 'form' | 'full' | 'admins_only' | 'none' {
+  if (!input.team) return 'none';
+  if (!canManage(input.role)) return 'admins_only';
+  return input.used >= input.seats && !input.invited ? 'full' : 'form';
 }

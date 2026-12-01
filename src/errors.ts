@@ -23,8 +23,7 @@ export type ProblemCode =
   | 'unknown_commit'
   | 'ambiguous_commit'
   | 'repo_missing'
-  | 'repo_outside'
-  | 'status_refused';
+  | 'repo_outside';
 
 export class ReportError extends Error {
   readonly code: ProblemCode;
