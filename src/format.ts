@@ -7,7 +7,7 @@
  * blocks are ours.
  */
 import { buildCurl } from '../engine/curl-builder.ts';
-import type { ReportEvent } from '../engine/report-schema.ts';
+import { frameworkLabel, type ReportEvent } from '../engine/report-schema.ts';
 import { buildReproSteps, reproStepText } from '../engine/repro-steps.ts';
 import { fenced } from '../engine/safe-text.ts';
 import type { Correlation, Row } from '../engine/timeline-correlator.ts';
@@ -97,7 +97,8 @@ export function summaryText(report: OpenedReport): string {
   const { manifest: m, correlation: c } = report;
   const out: string[] = [DATA_NOTICE, ''];
   out.push(`Report ${report.id} (decrypted on this machine; the key never left it)`);
-  const flutter = m.app.flutterVersion ? ` · Flutter ${m.app.flutterVersion}` : '';
+  const fw = frameworkLabel(m.app);
+  const flutter = fw.version ? ` · ${fw.name} ${fw.version}` : '';
   const d = m.device;
   out.push(
     fenced(

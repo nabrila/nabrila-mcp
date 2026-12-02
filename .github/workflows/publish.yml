@@ -81,5 +81,18 @@ jobs:
             "$archive"
           tar xzf "$archive" mcp-publisher
           rm -f "$archive" "$archive.sigstore.json"
+      # npm takes a few minutes to serve a new version, and the registry checks the package there
+      # (v0.1.4 failed here for publishing right after npm). Waits up to 15 minutes.
+      - name: Wait until npm serves this version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          for _ in $(seq 1 45); do
+            if curl --fail --silent --output /dev/null "https://registry.npmjs.org/@nabrila%2Fmcp/$version"; then
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "npm does not serve @nabrila/mcp@$version yet" >&2
+          exit 1
       - run: ./mcp-publisher login github-oidc
       - run: ./mcp-publisher publish

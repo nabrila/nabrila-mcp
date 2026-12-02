@@ -108,6 +108,20 @@ export type ReplayMeta =
     }
   | { format: 'images'; frames: ReplayImageFrame[]; cost?: ReplayCost };
 
+export const REPORT_FRAMEWORKS = ['flutter', 'react-native'] as const;
+export type ReportFramework = (typeof REPORT_FRAMEWORKS)[number];
+
+/** Name and version to show for the app's framework; the one place that decides it. */
+export function frameworkLabel(app: {
+  framework: ReportFramework;
+  frameworkVersion: string | null;
+  flutterVersion: string | null;
+}): { name: 'Flutter' | 'React Native'; version: string | null } {
+  return app.framework === 'react-native'
+    ? { name: 'React Native', version: app.frameworkVersion }
+    : { name: 'Flutter', version: app.frameworkVersion ?? app.flutterVersion };
+}
+
 export type ReportManifest = {
   capturedAt: string;
   note: string | null;
@@ -123,6 +137,10 @@ export type ReportManifest = {
     appVersion: string;
     buildNumber: string;
     flutterVersion: string | null;
+    /** The app's framework; reports made before React Native carry none and mean Flutter. */
+    framework: ReportFramework;
+    /** Version of the framework when it is not Flutter (React Native: `0.88.1`). */
+    frameworkVersion: string | null;
     sdkVersion: string;
     activeRoute: string | null;
     /** The git commit the build came from (`--dart-define=NABRILA_COMMIT`), lowercase hex. */
@@ -412,6 +430,8 @@ export function parseManifest(value: unknown): ReportManifest | null {
       appVersion: single(app.appVersion, 40) ?? '',
       buildNumber: single(app.buildNumber, 40) ?? '',
       flutterVersion: single(app.flutterVersion, 40),
+      framework: REPORT_FRAMEWORKS.find((f) => f === app.framework) ?? 'flutter',
+      frameworkVersion: single(app.frameworkVersion, 40),
       sdkVersion: single(app.sdkVersion, 40) ?? '',
       activeRoute: single(app.activeRoute, 300),
       commit: commitOf(app.commit),
