@@ -31,6 +31,17 @@ jobs:
           package-manager-cache: false
       - name: The tag names the version in package.json
         run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      # The MCP Registry entry must name the same server and version as the package, or the
+      # registry job below fails after npm already has the version.
+      - name: server.json matches package.json
+        run: |
+          node -e '
+            const pkg = require("./package.json");
+            const server = require("./server.json");
+            const ok = server.name === pkg.mcpName && server.version === pkg.version &&
+              server.packages.every((p) => p.identifier === pkg.name && p.version === pkg.version);
+            if (!ok) { console.error("server.json does not match package.json"); process.exit(1); }
+          '
       # Trusted publishing needs npm 11.5.1 or newer.
       - run: npm install --global npm@11.6.2
       - run: npm ci --no-audit --no-fund
@@ -39,3 +50,36 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm publish --access public
+
+  # Lists the version in the official MCP Registry as io.github.nabrila/nabrila-mcp. The registry
+  # trusts the OIDC token GitHub issues to this run, so no registry token is stored anywhere either.
+  registry:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      # Pinned on purpose; the bundle is verified against the registry's release workflow below.
+      MCP_PUBLISHER_VERSION: v1.8.9
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+      - run: ./mcp-publisher login github-oidc
+      - run: ./mcp-publisher publish
