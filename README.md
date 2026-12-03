@@ -7,12 +7,13 @@
 
 Opens Nabrila bug reports on your machine, so Claude Code, Cursor or any MCP
 client can read them: the tester's note, the widget they pointed at with its
-`file:line`, steps to reproduce, the timeline of taps, routes, HTTP calls and
+`file:line` (Flutter apps only), steps to reproduce, the timeline of taps, routes, HTTP calls and
 logs, the screenshot and the replay.
 
 **[Try it with the example report](https://nabrila.com/en/r/example)** ·
 [Docs](https://nabrila.com/en/docs/coding-agents) ·
-[Nabrila for Flutter](https://nabrila.com/en/docs/flutter-sdk)
+[Nabrila for Flutter](https://nabrila.com/en/docs/flutter-sdk) ·
+[Nabrila for React Native](https://nabrila.com/en/docs/react-native-sdk)
 
 ## Reports are opened on your machine
 
