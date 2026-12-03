@@ -3,6 +3,7 @@
 [![npm](https://img.shields.io/npm/v/@nabrila/mcp.svg)](https://www.npmjs.com/package/@nabrila/mcp)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/nabrila/nabrila-mcp/blob/main/LICENSE)
 [![CI](https://github.com/nabrila/nabrila-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/nabrila/nabrila-mcp/actions/workflows/ci.yml)
+[![nabrila/nabrila-mcp MCP server](https://glama.ai/mcp/servers/nabrila/nabrila-mcp/badges/score.svg)](https://glama.ai/mcp/servers/nabrila/nabrila-mcp)
 
 Opens Nabrila bug reports on your machine, so Claude Code, Cursor or any MCP
 client can read them: the tester's note, the widget they pointed at with its
@@ -130,6 +131,10 @@ Then, with a real report: _"Open https://nabrila.com/r/…#k=… and fix the bug
 | `symbolize(id \| stack_trace, debug_info_path, index?)` | Runs `flutter symbolize` on the report's obfuscated stack traces (or on a given one) and returns them with `file:line` frames. |
 
 `id` is the report id shown by `open_report`; the full link works too. Opened reports stay in memory (up to 20) until the server stops; `get_replay` also writes the replay to a private temp folder.
+
+## Try it on Glama
+
+The server is listed on [Glama](https://glama.ai/mcp/servers/nabrila/nabrila-mcp). There you can browse its tools and their schemas, see its quality score, and call the tools from the [MCP Inspector](https://glama.ai/mcp/inspector) before installing anything. Try `open_report` with the example report, `https://nabrila.com/en/r/example`.
 
 ## Security
 
