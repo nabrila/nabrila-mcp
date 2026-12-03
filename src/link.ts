@@ -23,10 +23,30 @@ export type ReportLink = {
 /** Plain http only for a Nabrila running on this machine. */
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
+/** The only public origin whose links are opened, unless `NABRILA_ORIGIN` adds one. */
+const NABRILA_ORIGIN = 'https://nabrila.com';
+
+/** The origin the person added with `NABRILA_ORIGIN` (a self-hosted Nabrila), or null. */
+function extraOrigin(env: Record<string, string | undefined>): string | null {
+  const raw = env.NABRILA_ORIGIN?.trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    const local = LOCAL_HOSTS.has(url.hostname);
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
 const badLink = (why: string) =>
   new ReportError('bad_link', `That is not a Nabrila report link: ${why}. Expected ${LINK_SHAPE}.`);
 
-export function parseReportLink(input: string): ReportLink {
+export function parseReportLink(
+  input: string,
+  env: Record<string, string | undefined> = process.env
+): ReportLink {
   // Links pasted from Markdown or chat often come wrapped in <…> or quotes.
   const text = input.trim().replace(/^[<"'(]+|[>"')]+$/g, '');
   let url: URL;
@@ -40,8 +60,17 @@ export function parseReportLink(input: string): ReportLink {
     throw badLink('only https links are opened (plain http only for localhost)');
   }
   if (url.username || url.password) throw badLink('it carries a user name or password');
+  // The download goes to the link's own origin, so a link can name only a Nabrila the person
+  // trusts: the public one, this machine, or the one set in NABRILA_ORIGIN.
+  if (url.origin !== NABRILA_ORIGIN && !local && url.origin !== extraOrigin(env)) {
+    throw badLink(
+      `only links to ${NABRILA_ORIGIN} and localhost are opened (set NABRILA_ORIGIN to add your own Nabrila)`
+    );
+  }
 
-  const match = /^\/r\/([^/]+)\/?$/.exec(url.pathname);
+  // The page of the example report lives under a language (`/en/r/example`); the links the SDK
+  // makes do not.
+  const match = /^(?:\/(?:en|es|pt))?\/r\/([^/]+)\/?$/.exec(url.pathname);
   if (!match) throw badLink('the path is not /r/<id>');
   let id: string;
   try {

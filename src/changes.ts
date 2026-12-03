@@ -1,6 +1,7 @@
 /**
  * What changed in the code since the build the tester used. The SDK keeps the commit of the
- * build (`--dart-define=NABRILA_COMMIT=$(git rev-parse HEAD)`), and this runs `git` in the
+ * build (Flutter: `--dart-define=NABRILA_COMMIT=$(git rev-parse HEAD)`; React Native: the `commit`
+ * option of `Nabrila.start`), and this runs `git` in the
  * developer's own checkout: nothing about the repository leaves this machine.
  */
 import { realpath, stat } from 'node:fs/promises';
@@ -17,7 +18,7 @@ const MAX_DIFF_CHARS = 40_000;
 const LOG_FORMAT = '--format=%h %ad %an: %s';
 
 export const COMMIT_HINT =
-  'Build the app for testers with `--dart-define=NABRILA_COMMIT=$(git rev-parse HEAD)` so each report carries the commit it was built from.';
+  'Build the app for testers with `--dart-define=NABRILA_COMMIT=$(git rev-parse HEAD)` (Flutter) or pass the commit in the `commit` option of `Nabrila.start` (React Native), so each report carries the commit it was built from.';
 
 /** What a build can carry as its commit: hex only, so it can never be read as an option. */
 const COMMIT_SHAPE = /^[0-9a-f]{7,40}$/;

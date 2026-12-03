@@ -20,7 +20,7 @@ import { writeReplay } from './replay.ts';
 import { ReportStore } from './store.ts';
 import { looksObfuscated, symbolizeTrace, type RunCommand } from './symbolize.ts';
 
-export const VERSION = '0.1.5';
+export const VERSION = '0.1.6';
 
 const MAX_TRACES = 5;
 
@@ -200,7 +200,7 @@ export function createServer(deps: ServerDeps): McpServer {
     {
       title: "What changed since the tester's build",
       description:
-        "Lists the commits and files that changed between the commit the tester's build came from and the current HEAD, by running `git` in the local checkout (nothing leaves this machine). Also lists the last commits inside that build, where the bug may come from. Pass path= for the diff of one file or folder. Needs reports from builds made with --dart-define=NABRILA_COMMIT.",
+        "Lists the commits and files that changed between the commit the tester's build came from and the current HEAD, by running `git` in the local checkout (nothing leaves this machine). Also lists the last commits inside that build, where the bug may come from. Pass path= for the diff of one file or folder. Needs reports from builds that carry their commit: --dart-define=NABRILA_COMMIT in Flutter, the `commit` option of Nabrila.start in React Native.",
       inputSchema: {
         id: ID,
         repo: z

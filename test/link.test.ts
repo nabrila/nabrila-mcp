@@ -29,6 +29,38 @@ describe('parseReportLink', () => {
     expect(() => parseReportLink(`file:///r/${REPORT_ID}`)).toThrow(/only https/);
   });
 
+  it('opens only nabrila.com, this machine and the origin in NABRILA_ORIGIN', () => {
+    const link = `/r/${REPORT_ID}#k=${KEY}`;
+    for (const origin of [
+      'https://evil.example',
+      'https://nabrila.com.evil.example',
+      'https://www.nabrila.com',
+    ]) {
+      expect(() => parseReportLink(`${origin}${link}`, {})).toThrow(/only links to/);
+    }
+    expect(() => parseReportLink(`https://nabrila.test${link}`, {})).toThrow(/NABRILA_ORIGIN/);
+    // Any port on this machine.
+    expect(parseReportLink(`http://localhost:3000${link}`, {}).origin).toBe(
+      'http://localhost:3000'
+    );
+    expect(parseReportLink(`http://127.0.0.1${link}`, {}).origin).toBe('http://127.0.0.1');
+  });
+
+  it('adds one origin with NABRILA_ORIGIN, and only that one', () => {
+    const env = { NABRILA_ORIGIN: 'https://nabrila.example.com/' };
+    const link = `/r/${REPORT_ID}#k=${KEY}`;
+    expect(parseReportLink(`https://nabrila.example.com${link}`, env).downloadUrl).toBe(
+      `https://nabrila.example.com/api/v1/reports/${REPORT_ID}`
+    );
+    expect(() => parseReportLink(`https://other.example.com${link}`, env)).toThrow(/only links to/);
+    // A value that is not an origin adds nothing.
+    for (const bad of ['', 'nabrila.example.com', 'http://nabrila.example.com', 'javascript:1']) {
+      expect(() =>
+        parseReportLink(`https://nabrila.example.com${link}`, { NABRILA_ORIGIN: bad })
+      ).toThrow(/only links to/);
+    }
+  });
+
   it('refuses what is not a report link', () => {
     expect(() => parseReportLink('not a link')).toThrow(/not a URL/);
     expect(() => parseReportLink(`https://nabrila.com/docs#k=${KEY}`)).toThrow(/\/r\/<id>/);
@@ -38,6 +70,16 @@ describe('parseReportLink', () => {
 
   it('reports a missing key as null', () => {
     expect(parseReportLink(`https://nabrila.com/r/${REPORT_ID}`).key).toBeNull();
+  });
+
+  it('accepts a link under a language, like the example page', () => {
+    const link = parseReportLink('https://nabrila.com/en/r/example');
+    expect(link.id).toBe('example');
+    expect(link.downloadUrl).toBe('https://nabrila.com/example-report.nbr');
+    expect(parseReportLink(`https://nabrila.com/pt/r/${REPORT_ID}#k=${KEY}`).id).toBe(REPORT_ID);
+    expect(() => parseReportLink(`https://nabrila.com/fr/r/${REPORT_ID}#k=${KEY}`)).toThrow(
+      /\/r\/<id>/
+    );
   });
 
   it('opens the public example with its published key', () => {

@@ -3,17 +3,17 @@
   "name": "io.github.nabrila/nabrila-mcp",
   "title": "Nabrila",
   "description": "Opens encrypted Nabrila bug reports from Flutter apps locally so coding agents can read them.",
-  "websiteUrl": "https://nabrila.com/docs/coding-agents",
+  "websiteUrl": "https://nabrila.com/en/docs/coding-agents",
   "repository": {
     "url": "https://github.com/nabrila/nabrila-mcp",
     "source": "github"
   },
-  "version": "0.1.5",
+  "version": "0.1.6",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@nabrila/mcp",
-      "version": "0.1.5",
+      "version": "0.1.6",
       "transport": {
         "type": "stdio"
       }

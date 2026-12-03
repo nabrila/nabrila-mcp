@@ -9,11 +9,11 @@ client can read them: the tester's note, the widget they pointed at with its
 `file:line`, steps to reproduce, the timeline of taps, routes, HTTP calls and
 logs, the screenshot and the replay.
 
-**[Try it with the example report](https://nabrila.com/r/example)** ·
-[Docs](https://nabrila.com/docs/coding-agents) ·
-[Nabrila for Flutter](https://nabrila.com/docs/flutter-sdk)
+**[Try it with the example report](https://nabrila.com/en/r/example)** ·
+[Docs](https://nabrila.com/en/docs/coding-agents) ·
+[Nabrila for Flutter](https://nabrila.com/en/docs/flutter-sdk)
 
-## Decrypted on your machine
+## Reports are opened on your machine
 
 Nabrila reports are encrypted on the tester's phone (AES-256-GCM). On the Free
 plan the key exists only in the link fragment,
@@ -22,12 +22,9 @@ a server. On paid plans Nabrila also keeps a copy of the key so the team can
 open reports from the inbox, unless the app sets `keepKeyOnDevice: true`.
 
 This server runs on your machine. `open_report` downloads the encrypted file
-by id, decrypts it locally with the key from `#k=` and keeps it in memory. This
-server never sends the key anywhere, not to Nabrila and not to any other
-service, and nothing it decrypts leaves your machine.
-
-Other bug-reporting MCP servers read reports in plain text on the vendor's
-servers. This one cannot, by design.
+by id and decrypts it locally with the key from `#k=`. This server never sends
+the key or the decrypted report to Nabrila. Your agent sees what the tools return
+and sends it to its model provider, like any other MCP output.
 
 ## Install
 
@@ -37,10 +34,11 @@ there is nothing to install globally.
 **Claude Code:**
 
 ```sh
-claude mcp add nabrila -- npx -y @nabrila/mcp
+claude mcp add --scope user nabrila -- npx -y @nabrila/mcp
 ```
 
-Add `--scope user` to have it in every project.
+`--scope user` has it in every project; leave it out to add it only to the
+current one.
 
 **Any other client** takes this standard configuration:
 
@@ -114,8 +112,10 @@ codex mcp add nabrila -- npx -y @nabrila/mcp
 On Windows, clients that cannot start `npx` directly need
 `"command": "cmd"` and `"args": ["/c", "npx", "-y", "@nabrila/mcp"]`.
 
-Then ask your agent, for example: _"Open https://nabrila.com/r/…#k=… and fix
-the bug."_
+**Try it now, no account:** ask your agent to open
+`https://nabrila.com/en/r/example`.
+
+Then, with a real report: _"Open https://nabrila.com/r/…#k=… and fix the bug."_
 
 ## Tools
 
@@ -126,16 +126,24 @@ the bug."_
 | `get_request(id, index)` | One HTTP request (`#n`): URL, status, timing, sizes, request and response headers and body previews (redacted on the phone), and an equivalent `curl`. |
 | `get_screenshot(id)` | The screenshot (PNG, with the tester's drawings) as image content. |
 | `get_replay(id)` | Writes the replay to a private temp folder (`<tmp>/nabrila-mcp/<id>/`, mode `700`) and returns the paths with each frame's time `t` on the same clock as the events. MP4 replays list `t -> video time` for `ffmpeg`; still-frame replays also return up to 6 evenly spaced frames as images. |
-| `get_changes(id, repo?, path?)` | What changed since the tester's build: commits after it, the last commits in it, the files changed and, with `path`, that diff. Runs `git` in your checkout (the server's folder by default, or a folder inside it: anything outside is refused); the output is fenced as data, like report content. Needs builds made with `--dart-define=NABRILA_COMMIT=$(git rev-parse HEAD)`. |
+| `get_changes(id, repo?, path?)` | What changed since the tester's build: commits after it, the last commits in it, the files changed and, with `path`, that diff. Runs `git` in your checkout (the server's folder by default, or a folder inside it: anything outside is refused); the output is fenced as data, like report content. Needs builds that carry their commit: `--dart-define=NABRILA_COMMIT=$(git rev-parse HEAD)` in Flutter, or the `commit` option of `Nabrila.start` in React Native. |
 | `symbolize(id \| stack_trace, debug_info_path, index?)` | Runs `flutter symbolize` on the report's obfuscated stack traces (or on a given one) and returns them with `file:line` frames. |
 
-`id` is the report id shown by `open_report`; the full link works too. Opened reports stay in memory (up to 20) until the server stops.
+`id` is the report id shown by `open_report`; the full link works too. Opened reports stay in memory (up to 20) until the server stops; `get_replay` also writes the replay to a private temp folder.
 
 ## Security
 
-The server only downloads reports from the link you give it. It opens `https`
-links, and plain `http` only for `localhost`, `127.0.0.1` and `[::1]` (a local
-Nabrila during development). Of your files, it only reads the symbols you pass
+The server only downloads reports from the link you give it, and only from
+`https://nabrila.com` and from a Nabrila on this machine (`http://localhost`,
+`http://127.0.0.1` or `http://[::1]`, any port). To open reports from a
+self-hosted Nabrila, set one more origin with the `NABRILA_ORIGIN` environment
+variable (an `https://` origin, or plain `http` only for this machine):
+
+```sh
+claude mcp add --scope user -e NABRILA_ORIGIN=https://nabrila.example.com nabrila -- npx -y @nabrila/mcp
+```
+
+Any other origin is refused. Of your files, it only reads the symbols you pass
 to `symbolize` and, through `git`, the checkout you point `get_changes` at: the
 folder the server runs in or one inside it (real paths are compared, so `..` and
 symlinks cannot leave it). It
