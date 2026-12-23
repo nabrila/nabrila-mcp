@@ -4,15 +4,16 @@
  * points at an event. The viewer words them in its language; the MCP server in English.
  * Pure: no DOM, no Svelte, no messages.
  */
-import type { ReportEvent, ReportManifest } from './report-schema';
+import type { ReportManifest, SwipeWay } from './report-schema';
 import { headOf } from './safe-text';
-import { isFailedLog, isFailedRequest } from './timeline-correlator';
+import { correlate, type Row } from './timeline-correlator';
 
 export type ReproStep =
   | { kind: 'start'; route: string | null }
   | { kind: 'open'; route: string; back: boolean }
   /** `masked`: inside `NabrilaMask`, where the SDK keeps neither the label nor the position. */
   | { kind: 'tap'; target: string | null; times: number; masked?: true }
+  | { kind: 'swipe'; way: SwipeWay; target: string | null; times: number }
   | { kind: 'request'; method: string; url: string; status: number | null }
   | { kind: 'error'; message: string }
   | { kind: 'report'; route: string | null };
@@ -45,8 +46,8 @@ export function buildReproSteps(manifest: ReportManifest): ReproStep[] {
     },
   ];
   const seenErrors = new Set<string>();
-  for (const event of events) {
-    const step = stepOf(event, seenErrors);
+  for (const row of correlate(events).rows) {
+    const step = stepOf(row, seenErrors);
     if (!step) continue;
     const last = steps[steps.length - 1];
     // The same tap again and again is one step: "tapped Pay (3 times)".
@@ -59,6 +60,12 @@ export function buildReproSteps(manifest: ReportManifest): ReproStep[] {
       last.times += 1;
       continue;
     }
+    // So is a list gone through swipe by swipe, wherever the finger landed each time.
+    if (step.kind === 'swipe' && last.kind === 'swipe' && last.way === step.way) {
+      last.times += 1;
+      if (last.target !== step.target) last.target = null;
+      continue;
+    }
     steps.push(step);
   }
   steps.push({ kind: 'report', route: manifest.app.activeRoute });
@@ -66,7 +73,7 @@ export function buildReproSteps(manifest: ReportManifest): ReproStep[] {
   return [steps[0], ...steps.slice(steps.length - (MAX_STEPS - 1))];
 }
 
-function stepOf(event: ReportEvent, seenErrors: Set<string>): ReproStep | null {
+function stepOf({ event, fail }: Row, seenErrors: Set<string>): ReproStep | null {
   switch (event.kind) {
     case 'navigation':
       return {
@@ -75,11 +82,14 @@ function stepOf(event: ReportEvent, seenErrors: Set<string>): ReproStep | null {
         back: event.action === 'pop',
       };
     case 'tap':
+      if (event.swipe) {
+        return { kind: 'swipe', way: event.swipe, target: event.targetHint, times: 1 };
+      }
       return event.xNorm === null && event.targetHint === null
         ? { kind: 'tap', target: null, times: 1, masked: true }
         : { kind: 'tap', target: event.targetHint, times: 1 };
     case 'http':
-      return isFailedRequest(event)
+      return fail
         ? {
             kind: 'request',
             method: event.method,
@@ -88,7 +98,7 @@ function stepOf(event: ReportEvent, seenErrors: Set<string>): ReproStep | null {
           }
         : null;
     case 'log': {
-      if (!isFailedLog(event)) return null;
+      if (!fail) return null;
       const message = firstLine(event.message);
       // The same error repeated in a loop says nothing new.
       if (seenErrors.has(message)) return null;
@@ -111,6 +121,10 @@ export function reproStepText(step: ReproStep): string {
         : step.masked
           ? 'Tap a protected area'
           : 'Tap the screen';
+      return step.times > 1 ? `${what} (${step.times} times)` : what;
+    }
+    case 'swipe': {
+      const what = `Swipe ${step.way}${step.target ? ` on "${step.target}"` : ''}`;
       return step.times > 1 ? `${what} (${step.times} times)` : what;
     }
     case 'request':

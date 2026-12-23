@@ -3,6 +3,7 @@
  * numbered, failures marked, a count per view and the first failure (prd.md, RF-08).
  * Pure: no DOM, no Svelte.
  */
+import { addressOf } from './http-address';
 import {
   isPlacedTap,
   type HttpEvent,
@@ -14,15 +15,16 @@ import {
 /** How many of the last taps are numbered over the screenshot. */
 export const NUMBERED_TAPS = 5;
 
-export type ViewId = 'timeline' | 'network' | 'console' | 'taps' | 'steps' | 'environment';
-/** Views that list events; the steps and the environment are written from them. */
-export type CountedView = Exclude<ViewId, 'steps' | 'environment'>;
+export type ViewId =
+  'timeline' | 'network' | 'console' | 'taps' | 'performance' | 'steps' | 'environment';
+/** Views that list events; the others are written from them or from the manifest. */
+export type CountedView = Exclude<ViewId, 'performance' | 'steps' | 'environment'>;
 
 export type Row = {
   /** Position in the sorted event list; stable key for the row. */
   id: number;
   event: ReportEvent;
-  /** A 4xx/5xx or a request that never got an answer, an error log or an exception. */
+  /** A 4xx/5xx or a request that got no answer, an error log or an exception. */
   fail: boolean;
   /** 1-based number over the screenshot; null for every tap but the last few. */
   tapNumber: number | null;
@@ -39,13 +41,27 @@ export type Correlation = {
   firstFailureId: number | null;
 };
 
-export const isFailedRequest = (e: HttpEvent): boolean =>
-  e.statusCode === null || e.statusCode >= 400;
+/** A request on its way has failed nobody until it keeps them waiting this long. */
+const STUCK_MS = 4000;
 
-export const isFailedLog = (e: LogEvent): boolean => e.level === 'error' || e.stackTrace !== null;
+function isFailedRequest(event: HttpEvent, all: readonly ReportEvent[]): boolean {
+  if (event.statusCode !== null) return event.statusCode >= 400;
+  if (!event.pending) return true;
+  return event.durationMs >= STUCK_MS && !all.some((other) => tookAsLong(other, event));
+}
 
-export function isFailure(event: ReportEvent): boolean {
-  if (event.kind === 'http') return isFailedRequest(event);
+/** A channel the app holds open (a long poll) waited as much before, and was answered. */
+const tookAsLong = (other: ReportEvent, event: HttpEvent): boolean =>
+  other.kind === 'http' &&
+  other.durationMs >= STUCK_MS &&
+  other.statusCode !== null &&
+  other.statusCode < 400 &&
+  addressOf(other.sanitizedUrl) === addressOf(event.sanitizedUrl);
+
+const isFailedLog = (e: LogEvent): boolean => e.level === 'error' || e.stackTrace !== null;
+
+function isFailure(event: ReportEvent, all: readonly ReportEvent[]): boolean {
+  if (event.kind === 'http') return isFailedRequest(event, all);
   if (event.kind === 'log') return isFailedLog(event);
   return false;
 }
@@ -61,6 +77,7 @@ export function inView(row: Row, view: ViewId): boolean {
       return row.event.kind === 'log';
     case 'taps':
       return row.event.kind === 'tap';
+    case 'performance':
     case 'steps':
     case 'environment':
       return false;
@@ -101,9 +118,10 @@ export function correlate(events: readonly ReportEvent[]): Correlation {
     .map(({ event }) => event);
 
   const tapIds: number[] = [];
-  // A tap inside a mask has no position, so it gets no marker over the screenshot.
+  // A tap inside a mask has no position, so it gets no marker over the screenshot. A swipe gets
+  // none either: what was under the finger is no longer there.
   sorted.forEach((event, id) => {
-    if (event.kind === 'tap' && isPlacedTap(event)) tapIds.push(id);
+    if (event.kind === 'tap' && !event.swipe && isPlacedTap(event)) tapIds.push(id);
   });
   const numbered = new Map(
     tapIds.slice(-NUMBERED_TAPS).map((id, position) => [id, position + 1] as const)
@@ -112,7 +130,7 @@ export function correlate(events: readonly ReportEvent[]): Correlation {
   const rows: Row[] = sorted.map((event, id) => ({
     id,
     event,
-    fail: isFailure(event),
+    fail: isFailure(event, sorted),
     tapNumber: numbered.get(id) ?? null,
   }));
 

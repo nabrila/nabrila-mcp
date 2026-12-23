@@ -7,7 +7,17 @@
  * blocks are ours.
  */
 import { buildCurl } from '../engine/curl-builder.ts';
-import { frameworkLabel, type ReportEvent } from '../engine/report-schema.ts';
+import { systemText } from '../engine/device-text.ts';
+import { statusText } from '../engine/http-text.ts';
+import { findings } from '../engine/performance-findings.ts';
+import {
+  freezeLines,
+  holdLines,
+  performanceBrief,
+  performanceReport,
+} from '../engine/performance-text.ts';
+import { unstacked } from '../engine/replay-timeline.ts';
+import { frameworkLabel, type HttpEvent, type ReportEvent } from '../engine/report-schema.ts';
 import { buildReproSteps, reproStepText } from '../engine/repro-steps.ts';
 import { fenced } from '../engine/safe-text.ts';
 import type { Correlation, Row } from '../engine/timeline-correlator.ts';
@@ -28,9 +38,14 @@ export type OpenedReport = DecryptedReport & {
 
 export type EventKind = ReportEvent['kind'];
 
+/** How many slow things the summary names; `get_performance` has them all. */
+const SLOW_ITEMS = 3;
+
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 const secs = (tMs: number) => `${(tMs / 1000).toFixed(3)}s`;
 const fixed = (n: number) => n.toFixed(2);
+/** `411.42857142857144` → `411.4`. */
+const short = (n: number) => String(Math.round(n * 10) / 10);
 const indent = (text: string, pad = '    ') =>
   text
     .split('\n')
@@ -42,55 +57,73 @@ const inline = (text: string) => text.replace(/\n/g, '\n    ');
 /** `#n` is 1-based and is what get_request takes. */
 export const eventNumber = (row: Row) => row.id + 1;
 
-export function eventLine(row: Row): string {
+/** `image`: whether the report has the screenshot where the last taps are numbered. */
+export function eventLine(row: Row, image = true): string {
   const e = row.event;
   const head = `#${eventNumber(row)} t=${secs(e.tMs)}`;
   const fail = row.fail ? ' [FAIL]' : '';
   switch (e.kind) {
     case 'tap': {
       const what = e.targetHint ? `"${e.targetHint}"` : '(no label)';
-      const marker = row.tapNumber !== null ? ` · marker ${row.tapNumber} on the screenshot` : '';
+      const marker =
+        image && row.tapNumber !== null ? ` · marker ${row.tapNumber} on the screenshot` : '';
       // Inside NabrilaMask the SDK keeps no position (CL-05).
       const where =
         e.xNorm === null || e.yNorm === null
           ? 'in a protected area (no position)'
-          : `at (${fixed(e.xNorm)}, ${fixed(e.yNorm)})`;
-      return `${head} tap ${what} ${where}${marker}`;
+          : `${e.swipe ? 'from' : 'at'} (${fixed(e.xNorm)}, ${fixed(e.yNorm)})`;
+      const how = e.swipe ? `swipe ${e.swipe} on` : 'tap';
+      return `${head} ${how} ${what} ${where}${marker}`;
     }
     case 'navigation':
       return `${head} navigation ${e.action} ${e.fromRoute ?? '?'} -> ${e.toRoute}`;
     case 'log':
       return `${head} log ${e.level}: ${inline(e.message)}${fail}`;
-    case 'http': {
-      const status = e.statusCode === null ? 'no answer' : String(e.statusCode);
-      return `${head} http ${e.method} ${e.sanitizedUrl} -> ${status} (${Math.round(e.durationMs)} ms)${fail}`;
-    }
+    case 'http':
+      return `${head} http ${e.method} ${e.sanitizedUrl} -> ${statusText(e)} (${Math.round(e.durationMs)} ms)${fail}`;
   }
 }
 
 /** The line plus the stack trace of a log, cut to `maxLines` when given. */
-function eventBlock(row: Row, maxLines?: number): string {
+function eventBlock(row: Row, image: boolean, maxLines?: number): string {
   const e = row.event;
-  if (e.kind !== 'log' || e.stackTrace === null) return eventLine(row);
+  if (e.kind !== 'log' || e.stackTrace === null) return eventLine(row, image);
   const lines = e.stackTrace.split('\n');
   const shown = maxLines && lines.length > maxLines ? lines.slice(0, maxLines) : lines;
   const more =
     shown.length < lines.length
       ? `\n    … ${lines.length - shown.length} more lines (get_events)`
       : '';
-  return `${eventLine(row)}\n  stack trace:\n${indent(shown.join('\n'))}${more}`;
+  return `${eventLine(row, image)}\n  stack trace:\n${indent(shown.join('\n'))}${more}`;
 }
 
 function replayLine(report: OpenedReport): string {
   const meta = report.manifest.replay;
   if (!meta) return 'none';
   if (!report.replay) return 'listed in the report, but its bytes are missing or damaged';
-  const frames = meta.frames;
+  const frames = meta.format === 'mp4' ? unstacked(meta.frames) : meta.frames;
   const span = frames.length
     ? ` covering t=${secs(frames[0]!.tMs)}..${secs(frames.at(-1)!.tMs)}`
     : '';
   const kind = meta.format === 'mp4' ? `MP4 video ${meta.width}x${meta.height}` : 'still frames';
-  return `${kind}, ${frames.length} frames${span} (get_replay)`;
+  const paused = (meta.pace ?? []).filter((hold) => hold.paused).length;
+  const gaps = paused
+    ? `; the phone stopped recording ${count(paused, 'time')}, see get_events`
+    : '';
+  return `${kind}, ${frames.length} frames${span}${gaps} (get_replay)`;
+}
+
+/** The worst of how the app ran, or how much there is to ask for when none of it was bad. */
+function performanceSummary({ manifest, correlation }: OpenedReport): string[] {
+  const { performance } = manifest;
+  const slow = performanceBrief(performance, correlation.rows, SLOW_ITEMS);
+  if (slow) {
+    const lines = fenced(indent(slow.lines.join('\n'), '  '));
+    return ['How the app ran (get_performance):', ...slow.notes, lines];
+  }
+  const minor = findings(performance, correlation.rows).length;
+  if (minor) return [`How the app ran: ${count(minor, 'minor finding')} (get_performance)`];
+  return performance ? ['How the app ran: nothing slow was measured (get_performance)'] : [];
 }
 
 export function summaryText(report: OpenedReport): string {
@@ -104,7 +137,7 @@ export function summaryText(report: OpenedReport): string {
     fenced(
       [
         `App: ${m.app.appName} ${m.app.appVersion} (build ${m.app.buildNumber})${flutter} · Nabrila SDK ${m.app.sdkVersion}`,
-        `Device: ${d.platform} ${d.osVersion} · ${d.logicalWidth}x${d.logicalHeight} @${d.pixelRatio}x · text scale ${d.textScaleFactor}${d.locale ? ` · ${d.locale}` : ''}`,
+        `Device: ${systemText(d.platform, d.osVersion)} · ${short(d.logicalWidth)}x${short(d.logicalHeight)} @${short(d.pixelRatio)}x · text scale ${d.textScaleFactor}${d.locale ? ` · ${d.locale}` : ''}`,
         `Captured: ${m.capturedAt}${m.app.activeRoute ? ` on ${m.app.activeRoute}` : ''}`,
         ...(m.app.commit ? [`Built from commit: ${m.app.commit}`] : []),
       ].join('\n')
@@ -137,8 +170,10 @@ export function summaryText(report: OpenedReport): string {
   out.push('', 'Steps to reproduce (from the recorded events):', fenced(steps.join('\n')));
 
   const navigations = c.counts.timeline - c.counts.network - c.counts.console - c.counts.taps;
+  const swipes = c.rows.filter(({ event }) => event.kind === 'tap' && event.swipe).length;
   const counts = [
-    count(c.counts.taps, 'tap'),
+    count(c.counts.taps - swipes, 'tap'),
+    ...(swipes ? [count(swipes, 'swipe')] : []),
     count(navigations, 'navigation'),
     count(c.counts.network, 'request'),
     count(c.counts.console, 'log'),
@@ -147,8 +182,11 @@ export function summaryText(report: OpenedReport): string {
   out.push('', `Events: ${c.counts.timeline} (${counts}) · failures: ${c.totalErrors} (${failed})`);
   const first = c.firstFailureId === null ? null : c.rows[c.firstFailureId];
   out.push(
-    first ? `First failure:\n${fenced(indent(eventBlock(first, 8), '  '))}` : 'First failure: none'
+    first
+      ? `First failure:\n${fenced(indent(eventBlock(first, report.image !== null, 8), '  '))}`
+      : 'First failure: none'
   );
+  out.push(...performanceSummary(report));
   out.push(
     `Screenshot: ${report.image ? 'yes (get_screenshot)' : 'none'}`,
     `Replay: ${replayLine(report)}`
@@ -173,7 +211,32 @@ export function eventsText(
     .join(', ');
   const head = `${DATA_NOTICE}\n\nReport ${report.id}: ${rows.length} of ${report.correlation.rows.length} events (${what}). t is the time since recording started.`;
   if (!rows.length) return `${head}\n\n(no events match)`;
-  return `${head}\n\n${fenced(rows.map((row) => eventBlock(row)).join('\n'))}`;
+  const lines = rows.map((row) => ({
+    tMs: row.event.tMs,
+    line: eventBlock(row, report.image !== null),
+  }));
+  // The whole timeline also says when the app froze and when the replay stopped recording, among
+  // what happened around it.
+  const { performance, replay } = report.manifest;
+  if (!filter.kind && !filter.onlyErrors) {
+    if (performance) lines.push(...freezeLines(performance));
+    lines.push(...holdLines(replay));
+  }
+  const inOrder = lines.sort((a, b) => a.tMs - b.tMs).map(({ line }) => line);
+  return `${head}\n\n${fenced(inOrder.join('\n'))}`;
+}
+
+/** How the app ran on the phone: what was slow, where, when and what was going on. */
+export function performanceText(report: OpenedReport): string {
+  const { notes, data } = performanceReport(report.manifest.performance, report.correlation.rows);
+  return [
+    DATA_NOTICE,
+    '',
+    `How the app ran, report ${report.id}. t is on the same clock as get_events and get_replay. Each line says what came just before, not the cause.`,
+    ...notes,
+    '',
+    fenced(data),
+  ].join('\n');
 }
 
 const headerLines = (headers: [string, string][]) =>
@@ -191,6 +254,11 @@ function curlLines(e: Extract<ReportEvent, { kind: 'http' }>): string[] {
   ];
 }
 
+function statusLine(e: HttpEvent): string {
+  if (e.pending) return `${statusText(e)} (it was on its way when the report was opened)`;
+  return e.statusCode === null ? 'no answer (timeout, offline or cancelled)' : statusText(e);
+}
+
 export function requestText(report: OpenedReport, row: Row): string {
   const e = row.event;
   if (e.kind !== 'http') return '';
@@ -201,7 +269,7 @@ export function requestText(report: OpenedReport, row: Row): string {
     fenced(
       [
         `${e.method} ${e.sanitizedUrl}`,
-        `Status: ${e.statusCode ?? 'no answer (timeout, offline or cancelled)'} · ${Math.round(e.durationMs)} ms · at t=${secs(e.tMs)}`,
+        `Status: ${statusLine(e)} · ${Math.round(e.durationMs)} ms · at t=${secs(e.tMs)}`,
         `Sizes: request ${bytesText(e.reqBytes)}, response ${bytesText(e.resBytes)}`,
         'Request headers (sensitive values were redacted on the phone):',
         headerLines(e.reqHeaders),

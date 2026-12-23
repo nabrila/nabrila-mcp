@@ -79,6 +79,80 @@ describe('open_report with the NBR1 vectors', () => {
   );
 });
 
+describe('get_performance', () => {
+  const measured = {
+    ...baseManifest,
+    performance: {
+      build: 'release',
+      hz: 60,
+      screens: [
+        {
+          route: '/checkout',
+          tMs: 0,
+          ms: 5000,
+          readyMs: 300,
+          frames: 90,
+          tapMs: 1290,
+          memoryMb: 140,
+        },
+      ],
+      stalls: [{ tMs: 2300, ms: 640, in: 'busy' }],
+    },
+  };
+
+  const open = async (manifest: unknown) => {
+    const { call } = await connect({ fetch: serve(await seal(manifest, PNG)).fetch });
+    return { call, summary: textOf(await call('open_report', { link: link() })) };
+  };
+
+  it('says what was slow, where, when and after what', async () => {
+    const { call, summary } = await open(measured);
+    expect(summary).toContain('How the app ran (get_performance):');
+    expect(summary).toContain('t=2.300s /checkout: frozen for 640 ms');
+    const text = textOf(await call('get_performance', { id: REPORT_ID }));
+    expect(text.startsWith(DATA_NOTICE)).toBe(true);
+    expect(text).toContain('meanwhile: the UI thread was busy');
+    expect(text).toContain('just answered: POST https://api.example.com/v1/payments');
+    expect(text).toMatch(/\/checkout: .*froze 640 ms \[poor\] · 140 MB/);
+  });
+
+  it('puts the freezes among the events, and only in the whole timeline', async () => {
+    const { call } = await open(measured);
+    const all = textOf(await call('get_events', { id: REPORT_ID }));
+    expect(all).toMatch(
+      /#3 t=2\.210s http POST[^]*\(measured\) t=2\.300s the app froze for 640 ms \(busy\)[^]*#4 t=3\.605s tap/
+    );
+    expect(textOf(await call('get_events', { id: REPORT_ID, kind: 'tap' }))).not.toContain('froze');
+  });
+
+  it('says how much there is to ask for when none of it was bad next to a failure', async () => {
+    const [screen] = measured.performance.screens;
+    const calm = { ...measured.performance, stalls: [{ tMs: 4200, ms: 140, in: 'busy' }] };
+    const screens = [{ ...screen, tapMs: undefined }];
+    const { call, summary } = await open({ ...measured, performance: { ...calm, screens } });
+    expect(summary).toContain('How the app ran: 2 minor findings (get_performance)');
+    const text = textOf(await call('get_performance', { id: REPORT_ID }));
+    expect(text).toContain('[fair] t=4.200s /checkout: frozen for 140 ms');
+  });
+
+  it('says it is a debug build wherever it says that something was slow', async () => {
+    const debug = { ...measured, performance: { ...measured.performance, build: 'debug' } };
+    const { call, summary } = await open(debug);
+    expect(summary).toContain('This is a debug build, much slower than the one people get');
+    expect(textOf(await call('get_events', { id: REPORT_ID }))).toContain(
+      '(measured in a slow debug build) t=2.300s the app froze for 640 ms'
+    );
+  });
+
+  it('still judges the requests of a report that measured nothing', async () => {
+    const { call, summary } = await open(baseManifest);
+    expect(summary).not.toContain('How the app ran: nothing slow');
+    const text = textOf(await call('get_performance', { id: REPORT_ID }));
+    expect(text).toContain('does not measure the app');
+    expect(text).toContain('1.29 s to answer: POST https://api.example.com/v1/payments');
+  });
+});
+
 describe('open_report errors', () => {
   const cases: [string, Response, RegExp][] = [
     ['404', json(404, { error: 'not_found' }), /not found/],
@@ -263,6 +337,44 @@ describe('a full report', () => {
     expect(text).toContain(`File: ${file}`);
     expect(text).toContain('frame 2: t=3.500s -> video 0.400s');
     expect(new Uint8Array(await readFile(file))).toEqual(video);
+  });
+
+  it('puts back in time the frames that old SDKs left at zero, like the viewer', async () => {
+    const video = mp4(96);
+    const times = [
+      [0, 0],
+      [0, 1000],
+      [0, 2500],
+      [400, 2900],
+    ];
+    const { call, summary } = await opened(
+      {
+        ...baseManifest,
+        screenshotBytes: PNG.length,
+        replay: {
+          format: 'mp4',
+          bytes: video.length,
+          width: 360,
+          height: 780,
+          frames: times.map(([tMs, vMs]) => ({ tMs, vMs })),
+        },
+      },
+      [video]
+    );
+    expect(summary).toContain('4 frames covering t=-2.500s..0.400s');
+    const text = textOf(await call('get_replay', { id: REPORT_ID }));
+    expect(text).toContain('frame 2: t=-1.500s -> video 1.000s');
+  });
+
+  it('says when the phone stopped recording, so the gap is not read as a frozen app', async () => {
+    const pace = [{ tMs: 2400, ms: 900, why: 'memory', paused: true }];
+    const held = { ...withFrames, replay: { ...withFrames.replay, pace } };
+    const { call, summary } = await opened(held);
+    expect(summary).toContain('the phone stopped recording 1 time, see get_events');
+    const said = '(measured) t=2.400s for 900 ms the replay recorded nothing';
+    expect(textOf(await call('get_events', { id: REPORT_ID }))).toContain(said);
+    expect(textOf(await call('get_replay', { id: REPORT_ID }))).toContain(said);
+    expect(textOf(await call('get_events', { id: REPORT_ID, kind: 'tap' }))).not.toContain(said);
   });
 
   it('says when there is no replay', async () => {

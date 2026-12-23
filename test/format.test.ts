@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { correlate } from '../engine/timeline-correlator.ts';
 import type { ReportEvent } from '../engine/report-schema.ts';
-import { eventLine, summaryText, type OpenedReport } from '../src/format.ts';
+import { eventLine, requestText, summaryText, type OpenedReport } from '../src/format.ts';
 import { baseManifest, REPORT_ID } from './helpers.ts';
 
 describe('event lines', () => {
@@ -20,6 +20,49 @@ describe('event lines', () => {
       event: { kind: 'tap', tMs: 0, xNorm: 0.5, yNorm: 0.25, targetHint: 'Pay' },
     });
     expect(placed).toBe('#2 t=0.000s tap "Pay" at (0.50, 0.25) · marker 1 on the screenshot');
+  });
+
+  it('says which way a swipe went, and names no marker when there is no screenshot', () => {
+    const tap: ReportEvent = {
+      kind: 'tap',
+      tMs: 0,
+      xNorm: 0.5,
+      yNorm: 0.75,
+      targetHint: 'Orders',
+    };
+    const swiped = { id: 0, fail: false, tapNumber: null, event: { ...tap, swipe: 'up' as const } };
+    expect(eventLine(swiped)).toBe('#1 t=0.000s swipe up on "Orders" from (0.50, 0.75)');
+    const placed = { id: 0, fail: false, tapNumber: 3, event: tap };
+    expect(eventLine(placed, false)).toBe('#1 t=0.000s tap "Orders" at (0.50, 0.75)');
+  });
+});
+
+describe('a request that was on its way when the report was opened', () => {
+  const event: ReportEvent = {
+    kind: 'http',
+    tMs: 60_000,
+    method: 'GET',
+    sanitizedUrl: 'https://api.test/orders',
+    statusCode: null,
+    durationMs: 12_340,
+    pending: true,
+    reqBytes: null,
+    resBytes: null,
+    reqHeaders: [],
+    resHeaders: [],
+    reqBodyPreview: null,
+    resBodyPreview: null,
+  };
+  const [row] = correlate([event]).rows;
+
+  it('is told apart from one that ended with no answer', () => {
+    expect(eventLine(row)).toBe(
+      '#1 t=60.000s http GET https://api.test/orders -> no answer yet (12340 ms) [FAIL]'
+    );
+    const text = requestText({ id: REPORT_ID } as OpenedReport, row);
+    expect(text).toContain(
+      'Status: no answer yet (it was on its way when the report was opened) · 12340 ms'
+    );
   });
 });
 

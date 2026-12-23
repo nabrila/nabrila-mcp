@@ -10,6 +10,7 @@ import {
   eventLine,
   eventNumber,
   eventsText,
+  performanceText,
   requestText,
   summaryText,
   type OpenedReport,
@@ -20,7 +21,7 @@ import { writeReplay } from './replay.ts';
 import { ReportStore } from './store.ts';
 import { looksObfuscated, symbolizeTrace, type RunCommand } from './symbolize.ts';
 
-export const VERSION = '0.1.6';
+export const VERSION = '0.2.0';
 
 const MAX_TRACES = 5;
 
@@ -78,7 +79,7 @@ export function createServer(deps: ServerDeps): McpServer {
     {
       title: 'Open a Nabrila bug report',
       description:
-        "Downloads a Nabrila report and decrypts it locally with the key in the link fragment (#k=…; only the report id is sent to the server). Returns a summary: app, device, the tester's note, the widget they pointed at with its source file:line, context, numbered steps to reproduce, event and failure counts, the first failure and whether there is a screenshot and a replay.",
+        "Downloads a Nabrila report and decrypts it locally with the key in the link fragment (#k=…; only the report id is sent to the server). Returns a summary: app, device, the tester's note, the widget they pointed at with its source file:line, context, numbered steps to reproduce, event and failure counts, the first failure, the slowest things measured on the phone and whether there is a screenshot and a replay.",
       inputSchema: {
         link: z
           .string()
@@ -95,13 +96,13 @@ export function createServer(deps: ServerDeps): McpServer {
     {
       title: 'List report events',
       description:
-        'The recorded timeline of an opened report: taps, navigations, HTTP requests and logs with their stack traces, numbered #n (use #n with get_request). Filter by kind or to failures only (4xx/5xx or unanswered requests, error logs and exceptions).',
+        'The recorded timeline of an opened report: taps, swipes, navigations, HTTP requests and logs with their stack traces, numbered #n (use #n with get_request), with the moments the app froze among them. Filter by kind or to failures only (4xx/5xx or unanswered requests, error logs and exceptions).',
       inputSchema: {
         id: ID,
         kind: z
           .enum(['tap', 'navigation', 'http', 'log'])
           .optional()
-          .describe('Only this kind of event.'),
+          .describe('Only this kind of event. Swipes come with the taps.'),
         only_errors: z.boolean().optional().describe('Only failures.'),
       },
       annotations: { readOnlyHint: true },
@@ -134,6 +135,18 @@ export function createServer(deps: ServerDeps): McpServer {
         }
         return text(requestText(report, row));
       })
+  );
+
+  server.registerTool(
+    'get_performance',
+    {
+      title: 'How the app ran on the phone',
+      description:
+        "What was slow in the session, measured on the tester's phone: freezes (and whether the UI thread was building, drawing or busy with other code), slow answers to a tap, rough scrolling and animations (and in which of those the time went), screens and requests that took long, requests repeated in a burst or made one after another when they could go together, memory growth and app start. Each one has its screen, its time t, its level (fair or poor) and what came just before; then one line per screen. Use it for reports about slowness, stutter, freezes or battery.",
+      inputSchema: { id: ID },
+      annotations: { readOnlyHint: true },
+    },
+    ({ id }) => guard(async () => text(performanceText(await store.get(id))))
   );
 
   server.registerTool(

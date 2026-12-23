@@ -1,3 +1,26 @@
+## 0.2.0
+
+- `get_performance`: how the app ran on the tester's phone. Freezes and what
+  the UI thread was doing, slow answers to a tap, rough scrolling, slow screens
+  and requests, requests repeated in a burst or made one after another, memory
+  and app start, each with its screen, its time and what came just before. What
+  is bad for what it is comes first, and then what lasted the longest.
+- `open_report` names the slowest things of the session, and `get_events` shows
+  when the app froze among the events.
+- `get_replay` and `get_events` say when the phone held the replay back (little
+  memory, heat, battery saver or slow captures) and for how long, so a gap in
+  the pictures is not read as the app standing still.
+- A request that had no answer yet when the report was opened says so, and for
+  how long it had been waiting. After 4 seconds it counts as a failure, unless
+  the same address had already taken that long and answered well.
+- A finger that dragged is told as a swipe, with the way it went, and no longer
+  as a tap on whatever was under it. Several swipes the same way are one step to
+  reproduce. Reports from earlier SDKs do not say which was which.
+- Fixed: a tap named its marker on the screenshot in a report that has none, and
+  a screen size could come with a dozen decimals.
+- Fixed: the frames an SDK up to 0.6.2 took before the first event were all told
+  at `t=0`. Each one now has its own time, below zero, as in the viewer.
+
 ## 0.1.6
 
 - A report link is opened only from `https://nabrila.com`, from this machine

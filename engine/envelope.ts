@@ -163,6 +163,10 @@ const fitsToPaint = (size: { width: number; height: number } | null): boolean =>
   size.height <= MAX_IMAGE_SIDE &&
   size.width * size.height <= MAX_IMAGE_PIXELS;
 
+/** The size a picture really has, whatever the manifest says of it; null when it is not one. */
+export const imageSize = (bytes: Uint8Array): { width: number; height: number } | null =>
+  pngSize(bytes) ?? jpegSize(bytes);
+
 /** A screenshot or replay PNG that is safe to hand to the browser; the MCP server uses it too. */
 export const isPaintablePng = (bytes: Uint8Array): boolean =>
   fitsToPaint(pngSize(bytes)) && isPlainPng(bytes);

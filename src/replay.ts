@@ -4,6 +4,9 @@
  */
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { holdLines } from '../engine/performance-text.ts';
+import { unstacked } from '../engine/replay-timeline.ts';
+import type { ReplayMeta } from '../engine/report-schema.ts';
 import { DATA_NOTICE, type OpenedReport } from './format.ts';
 
 /** Frames handed to the agent as images: enough to see the story, not to flood the context. */
@@ -21,6 +24,12 @@ const pad = (n: number, width: number) => String(n).padStart(width, '0');
 export function evenlySpaced(total: number, count: number): number[] {
   if (total <= count) return Array.from({ length: total }, (_, i) => i);
   return Array.from({ length: count }, (_, i) => Math.round((i * (total - 1)) / (count - 1)));
+}
+
+/** Why there are fewer pictures at some moment, so a gap is not read as a frozen app. */
+function heldBack(replay: ReplayMeta): string[] {
+  const lines = holdLines(replay).map(({ line }) => `  ${line}`);
+  return lines.length === 0 ? [] : ['When the phone recorded less:', ...lines, ''];
 }
 
 async function privateDir(root: string, id: string): Promise<string> {
@@ -42,7 +51,7 @@ export async function writeReplay(
   if (meta.format === 'mp4' && blobs.format === 'mp4') {
     const file = join(dir, 'replay.mp4');
     await writeFile(file, blobs.video, { mode: 0o600 });
-    const rows = meta.frames.map(
+    const rows = unstacked(meta.frames).map(
       (f, i) => `  frame ${i + 1}: t=${secs(f.tMs)} -> video ${secs(f.vMs)}`
     );
     const text = [
@@ -53,6 +62,7 @@ export async function writeReplay(
       'Each frame: t (same clock as the events, see get_events) -> position in the video (idle pauses are shortened):',
       ...rows,
       '',
+      ...heldBack(meta),
       'To look at one moment, extract a frame, e.g.:',
       `  ffmpeg -ss <video seconds> -i "${file}" -frames:v 1 frame.png`,
     ].join('\n');
@@ -83,6 +93,7 @@ export async function writeReplay(
           `  ${picks.includes(i) ? '*' : ' '} t=${secs(f.tMs)} ${f.width}x${f.height} ${files[i]}`
       ),
       '',
+      ...heldBack(meta),
       `Frames marked * (${picks.length}) are attached below as images, in order.`,
     ].join('\n');
     const previews = picks.map((i) => ({

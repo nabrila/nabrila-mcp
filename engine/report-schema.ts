@@ -5,7 +5,14 @@
  */
 
 import { MAX_IMAGE_SIDE } from './envelope';
+import { readMotion, type ReplayMotion } from './replay-motion';
+import { readPace, type ReplayHold } from './replay-pace';
+import { readPerformance, type ReportPerformance } from './report-performance';
 import { clip, oneLine, visibleText } from './safe-text';
+
+const SWIPE_WAYS = ['up', 'down', 'left', 'right'] as const;
+/** The way a finger went. */
+export type SwipeWay = (typeof SWIPE_WAYS)[number];
 
 export type TapEvent = {
   kind: 'tap';
@@ -14,6 +21,8 @@ export type TapEvent = {
   xNorm: number | null;
   yNorm: number | null;
   targetHint: string | null;
+  /** Set when the finger dragged instead of tapping. The position is where it landed. */
+  swipe?: SwipeWay;
 };
 /** A tap with its position, the only kind that can be drawn over the screenshot. */
 export type PlacedTap = TapEvent & { xNorm: number; yNorm: number };
@@ -42,6 +51,8 @@ export type HttpEvent = {
   sanitizedUrl: string;
   statusCode: number | null;
   durationMs: number;
+  /** It was on its way still when the report was opened: `tMs` is that moment. */
+  pending?: true;
   reqBytes: number | null;
   resBytes: number | null;
   reqHeaders: [string, string][];
@@ -74,6 +85,8 @@ export type ReplayImageFrame = {
   format: 'jpeg' | 'png';
   width: number;
   height: number;
+  /** When what the picture shows appeared, if the phone knows it. */
+  cMs?: number;
 };
 
 /** Spread of a measure over the frames: median, 90th percentile and worst. */
@@ -97,18 +110,28 @@ export type ReplayCost = {
  * origin of the events, so a frame and an event at the same `tMs` happened together. In an MP4,
  * `vMs` is where that moment sits in the video (idle pauses are shortened there).
  */
-export type ReplayMeta =
-  | {
-      format: 'mp4';
-      bytes: number;
-      width: number;
-      height: number;
-      frames: { tMs: number; vMs: number }[];
-      cost?: ReplayCost;
-    }
-  | { format: 'images'; frames: ReplayImageFrame[]; cost?: ReplayCost };
+export type ReplayMeta = ReplayExtras &
+  (
+    | {
+        format: 'mp4';
+        bytes: number;
+        width: number;
+        height: number;
+        /** `cMs`: when what the picture shows appeared, if the phone knows it. */
+        frames: { tMs: number; vMs: number; cMs?: number }[];
+      }
+    | { format: 'images'; frames: ReplayImageFrame[] }
+  );
 
-export const REPORT_FRAMEWORKS = ['flutter', 'react-native'] as const;
+/** What a replay may carry besides its pictures. */
+type ReplayExtras = {
+  cost?: ReplayCost;
+  motion?: ReplayMotion;
+  /** When something held the recording back on the phone; absent when nothing did. */
+  pace?: ReplayHold[];
+};
+
+export const REPORT_FRAMEWORKS = ['flutter', 'react-native', 'web'] as const;
 export type ReportFramework = (typeof REPORT_FRAMEWORKS)[number];
 
 /** Name and version to show for the app's framework; the one place that decides it. */
@@ -116,7 +139,9 @@ export function frameworkLabel(app: {
   framework: ReportFramework;
   frameworkVersion: string | null;
   flutterVersion: string | null;
-}): { name: 'Flutter' | 'React Native'; version: string | null } {
+}): { name: 'Flutter' | 'React Native' | 'Web'; version: string | null } {
+  // On the web the version is the browser that sent the report (`Chrome 143.0.7499.40`).
+  if (app.framework === 'web') return { name: 'Web', version: app.frameworkVersion };
   return app.framework === 'react-native'
     ? { name: 'React Native', version: app.frameworkVersion }
     : { name: 'Flutter', version: app.frameworkVersion ?? app.flutterVersion };
@@ -132,6 +157,8 @@ export type ReportManifest = {
   /** Length of the screenshot in the payload; null in reports made before the replay. */
   screenshotBytes: number | null;
   replay: ReplayMeta | null;
+  /** How the app ran on that phone; null when its SDK does not measure it. */
+  performance: ReportPerformance | null;
   app: {
     appName: string;
     appVersion: string;
@@ -210,6 +237,7 @@ function headers(v: unknown): [string, string][] {
 const LAYOUT_TARGETS = new Set([
   'Align',
   'AnimatedBuilder',
+  'AnimatedDefaultTextStyle',
   'Builder',
   'Center',
   'Column',
@@ -219,23 +247,31 @@ const LAYOUT_TARGETS = new Set([
   'DecoratedBox',
   'Expanded',
   'Flexible',
+  'GlowingOverscrollIndicator',
   'GridView',
   'LayoutBuilder',
+  'ListenableBuilder',
   'ListView',
   'Material',
   'MaterialApp',
+  'Navigator',
   'NestedScrollView',
   'NotificationListener',
+  'Overlay',
   'Padding',
   'PageView',
+  'RawScrollbar',
   'RepaintBoundary',
   'Row',
   'SafeArea',
   'Scaffold',
   'Scrollable',
+  'Scrollbar',
   'SingleChildScrollView',
   'SizedBox',
   'Stack',
+  'StretchEffect',
+  'StretchingOverscrollIndicator',
   'Viewport',
 ]);
 
@@ -258,7 +294,9 @@ function event(v: unknown): ReportEvent | null {
       const x = num(v.xNorm);
       const y = num(v.yNorm);
       if (x === null || y === null) return null;
-      return { kind: 'tap', tMs, xNorm: clamp01(x), yNorm: clamp01(y), targetHint };
+      const swipe = SWIPE_WAYS.find((way) => way === v.swipe);
+      const spot = { xNorm: clamp01(x), yNorm: clamp01(y) };
+      return { kind: 'tap', tMs, ...spot, targetHint, ...(swipe && { swipe }) };
     }
     case 'navigation': {
       const toRoute = single(v.toRoute, 300);
@@ -284,6 +322,7 @@ function event(v: unknown): ReportEvent | null {
         sanitizedUrl,
         statusCode: status !== null && status >= 100 && status <= 599 ? Math.trunc(status) : null,
         durationMs: Math.max(0, num(v.durationMs) ?? 0),
+        ...(v.pending === true && { pending: true as const }),
         reqBytes: num(v.reqBytes),
         resBytes: num(v.resBytes),
         reqHeaders: headers(v.reqHeaders),
@@ -366,6 +405,23 @@ function cost(v: unknown): ReplayCost | undefined {
   };
 }
 
+const changed = (cMs: unknown): { cMs?: number } => {
+  const at = num(cMs);
+  return at === null ? {} : { cMs: Math.max(0, at) };
+};
+
+/** Each one is left out when it cannot be read. */
+function extras(v: Obj): ReplayExtras {
+  const spent = cost(v.cost);
+  const motion = readMotion(v.motion);
+  const pace = readPace(v.pace);
+  return {
+    ...(spent && { cost: spent }),
+    ...(motion && { motion }),
+    ...(pace.length > 0 && { pace }),
+  };
+}
+
 function replay(v: unknown): ReplayMeta | null {
   if (!isObj(v) || !Array.isArray(v.frames)) return null;
   const raw = v.frames.slice(0, MAX_REPLAY_FRAMES).filter(isObj);
@@ -374,13 +430,13 @@ function replay(v: unknown): ReplayMeta | null {
     const width = size(v.width, MAX_IMAGE_SIDE);
     const height = size(v.height, MAX_IMAGE_SIDE);
     if (!bytes || !width || !height) return null;
-    const frames = raw
-      .map((f) => ({ tMs: num(f.tMs), vMs: num(f.vMs) }))
-      .filter((f): f is { tMs: number; vMs: number } => f.tMs !== null && f.vMs !== null)
-      .filter((f) => f.tMs >= 0 && f.vMs >= 0);
+    const frames = raw.flatMap((f) => {
+      const [tMs, vMs] = [num(f.tMs), num(f.vMs)];
+      if (tMs === null || vMs === null || vMs < 0) return [];
+      return [{ tMs: Math.max(0, tMs), vMs, ...changed(f.cMs) }];
+    });
     if (!frames.length) return null;
-    const spent = cost(v.cost);
-    return { format: 'mp4', bytes, width, height, frames, ...(spent && { cost: spent }) };
+    return { format: 'mp4', bytes, width, height, frames, ...extras(v) };
   }
   if (v.format === 'images') {
     const frames: ReplayImageFrame[] = [];
@@ -391,12 +447,12 @@ function replay(v: unknown): ReplayMeta | null {
       const height = size(f.height, MAX_IMAGE_SIDE);
       const format = f.format === 'jpeg' || f.format === 'png' ? f.format : null;
       // A frame with a bad length would shift every frame after it: the replay is dropped.
-      if (tMs === null || tMs < 0 || !bytes || !width || !height || !format) return null;
-      frames.push({ tMs, bytes, format, width, height });
+      // Older Flutter SDKs could emit negative tMs before the first event; clamp to 0 to salvage them.
+      if (tMs === null || !bytes || !width || !height || !format) return null;
+      frames.push({ tMs: Math.max(0, tMs), bytes, format, width, height, ...changed(f.cMs) });
     }
     if (!frames.length) return null;
-    const spent = cost(v.cost);
-    return { format: 'images', frames, ...(spent && { cost: spent }) };
+    return { format: 'images', frames, ...extras(v) };
   }
   return null;
 }
@@ -425,6 +481,7 @@ export function parseManifest(value: unknown): ReportManifest | null {
     context: context(value.context),
     screenshotBytes: size(value.screenshotBytes, MAX_REPLAY_BYTES),
     replay: replay(value.replay),
+    performance: readPerformance(value.performance),
     app: {
       appName,
       appVersion: single(app.appVersion, 40) ?? '',

@@ -38,6 +38,8 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   'admin',
   'nabrila',
   'welcome',
+  // `/app/demo`: the example workspace anyone may open without an account (D51, 0051).
+  'demo',
   'billing',
   'invite',
   // `/app/account`: the personal settings any signed-in person reaches (#18, #23).

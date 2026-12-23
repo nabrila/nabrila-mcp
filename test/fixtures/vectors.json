@@ -225,6 +225,117 @@
       }
     },
     {
+      "name": "empty-plain",
+      "description": "Zero-byte plaintext: smallest valid AES-GCM envelope (34 bytes). Byte-exact.",
+      "keyB64url": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+      "ivB64url": "YWJjZGVmZ2hpamts",
+      "flags": 0,
+      "payloadB64": "",
+      "envelopeB64": "TkJSMQEAYWJjZGVmZ2hpamtshrckiVTZlbLfMtoqA/XGyw==",
+      "expect": {
+        "ok": false,
+        "problem": "payload"
+      }
+    },
+    {
+      "name": "one-byte-plain",
+      "description": "One-byte plaintext (35 bytes): too short for the uint32 length prefix. Byte-exact.",
+      "keyB64url": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+      "ivB64url": "YmNkZWZnaGlqa2xt",
+      "flags": 0,
+      "payloadB64": "Kg==",
+      "envelopeB64": "TkJSMQEAYmNkZWZnaGlqa2xtKUe5TEkeXFWBsHjJpkLkYgA=",
+      "expect": {
+        "ok": false,
+        "problem": "payload"
+      }
+    },
+    {
+      "name": "zero-json-length",
+      "description": "Zero json_length prefix: empty JSON segment is rejected. Byte-exact.",
+      "keyB64url": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+      "ivB64url": "Y2RlZmdoaWprbG1u",
+      "flags": 0,
+      "payloadB64": "AAAAAA==",
+      "envelopeB64": "TkJSMQEAY2RlZmdoaWprbG1unymwFGM2MoYa1TTpZPLm7DrEmyg=",
+      "expect": {
+        "ok": false,
+        "problem": "payload"
+      }
+    },
+    {
+      "name": "incompressible-gzip",
+      "description": "High-entropy note gzipped (flag bit 0), with the PNG.",
+      "keyB64url": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+      "envelopeB64": "TkJSMQEBZGVmZ2hpamtsbW5vkFEENzb/UNfTpkEbgTf+UIS1iCwRRR1pFP6UpwwkIzG985VLnlNURVPeo7LCeWk7bclRwbU6K9ctYqtj9CWdqGrHKhjxEYGrqPpufn5VUqbqXwmwwXiqshJzqPRh/f1uuWoLxT72TI/4Nhyc6UMrzYdZdPj0J8/okQJqhSzU4MjOxEAEjvrjiUnysOd0PkNm6syfk5lhDiVm6RkyZF0jqkptxf8ExTa4UyIHsoczKcxm/Xuns3uPzHglLrXJidt+Ydzx9zOLWksZk9PILqlV6B2swNEPPYU2dYPXCeUVhi8D5B7+PqVghSDa6w3bUfdLFu6j8PYFbuBL3TcGJG+q/eCyVneJGZsLiVi4froNW2XKVHeXXSz7WJDFYPsS0FiErcm//6WrQCUbjXnSDWDNPszT5+UUdWSoXW1monLdBMHOOIe189amXiO+5yYRMfRYSz/JN5/wIpesD9X0i2ZAqu+aR0R9/ADGP9zSC56IDKtY8xxfBwJaeo9DPQyLpVy54tLmCNvkWaovWLg2cxTSNJWfJCxRATUZdXFdHEYHFeC7PHeOVoB5csobcHMQ6yhfprTgcizSIVtJ6vVHxoTzXQ7OHaFHLePqfdjUxQKQyEpFbLVPcOttCz4RmQc9f+99Trlyg0BcIcpVdqlR3w9s39ZDW9hw4J4YuapFwf0/mYxn9AVo8YemXkzIPARetQoEW0OIrC7PS1LgZzUMEctuHKcowLUWEhmOU54bIk26u/PhoIiWPXndd6YZuX0a/G4PnyTZkyK4YM9ZMSvA9utA9VXdSaFpCn61UIMaRpoMuynvDNpjA9KeTpBoOQy71hDQ0YnPp1zmPquchtNff2EnZAvLpMyOxJYu26a9eByNuOaRe5rBJtILCkL23pjWQvpjIuDS6lWs+b8ZTi6iuFcjDAeGd3l6wiKs5VGgyEfTYR53nuKwofjDVrvstZjWR2XOfIO3bdkm7ZQVfoK87OeiIF3wOBluV/z1YHoCKbB9BgI9wVWjvcRwd8keH12FByqAef9whcPrVZ9rTNfDeuHB7dXKDqPHtto1/sCuVzQ0CqTPIa2jtmB5jV+qCbsEg0WHosAigUCNX5wy/vTWAF0Z2FhUnkilSvCUW359cFyd7nnzEY8asHk31Zr6/4bBVCoaiC5zQIaPdo3YaXZseMcTpJ1R9U/9FZtI8EUkiO5csPOaVGCd9YguJPV+/SkF+177gX3AsWiwW1JzzqWR6DmAgikurAbSoJNMIUQGkdinA3TKSlZ9sqevXfEf0kJko7apQlo3rFey4VzNcTYInBVCbTkzML1Ei33m8YdsstOPyC7Fd5nv0Cocjkb4bt4sUednKZGbk5xIAKgLPoumYhD57Hd3ENEbqH7gEfYN07J/GxuwZ5ixUADHFdWjr+8bAyce7rmCPFc9VoUgDTZCop8nQO+VU0gN51pNzPzPUMb58iSTllAM6+PO2bQRmC+Q4U0=",
+      "expect": {
+        "ok": true,
+        "manifest": {
+          "schemaVersion": 1,
+          "capturedAt": "2026-11-26T14:03:07.120Z",
+          "note": "dzJSh468pgIZQNsbS4mVcdf8zdmjHqz2lOZbymwcCb-ipOLFbOGRxFJy9F63gOGH5CFhyQoPruoKl8siLTGHc0ZT8Fhg_de2lCymoqPAJHrvKY_wnXVammQSc3ew6wTcGb9P-SYPxPH0dxi-HHfS4-5b80N7lsjiL78n9WDQrtUDkiYyQuEccSmMrSjdXC4J0p9eQuWMuFEHmVPI7ziL_fy5rku2o0lnSMKJDCjCk6hzr-ePSbMXrUDrs4TpxMjmHmiiCkBmnnO-8hDrvGPbQKFhRcUiLjXFFYAIdWUgCqIljNnX9zzZ6IxNuZKNRhOYQdY-BEGOwajosfci5-34aDEXH3lfe49J9RVv_KLCfLOOjCcuveUD_bJdR3wRPpEVxpcmHuhDsRRhUqK29q7rcfRw0cQhCBrRk7MZrlPQn6MzOdzGUTXEDI2XGiCQVZild26deRiYQS3YgrNC0pLJmAcPQEanoaEN1o5x1A0CYjnqbx2htY0abawJL7Jyc3Tc",
+          "app": {
+            "appName": "Tienda Demo",
+            "appVersion": "2.4.0",
+            "buildNumber": "118",
+            "flutterVersion": "3.38.1",
+            "sdkVersion": "0.1.0",
+            "activeRoute": "/checkout"
+          },
+          "device": {
+            "platform": "android",
+            "osVersion": "15",
+            "logicalWidth": 412,
+            "logicalHeight": 915,
+            "pixelRatio": 2.625,
+            "textScaleFactor": 1,
+            "locale": "es-BO"
+          },
+          "events": [
+            {
+              "kind": "navigation",
+              "tMs": 0,
+              "action": "push",
+              "fromRoute": "/cart",
+              "toRoute": "/checkout"
+            },
+            {
+              "kind": "tap",
+              "tMs": 1840,
+              "xNorm": 0.5,
+              "yNorm": 0.62,
+              "targetHint": "Visa •••• 4242"
+            },
+            {
+              "kind": "http",
+              "tMs": 2210,
+              "method": "POST",
+              "sanitizedUrl": "https://api.example.com/v1/payments?token=[REDACTED]",
+              "statusCode": 502,
+              "durationMs": 1290,
+              "reqBytes": 312,
+              "resBytes": 58
+            },
+            {
+              "kind": "tap",
+              "tMs": 3605,
+              "xNorm": 0.5,
+              "yNorm": 0.91,
+              "targetHint": "Pagar"
+            },
+            {
+              "kind": "log",
+              "tMs": 3611,
+              "level": "error",
+              "message": "PaymentException: gateway timeout",
+              "stackTrace": "#0 PaymentService.pay (package:shop/payment.dart:88:7)"
+            }
+          ]
+        },
+        "imageB64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+      }
+    },
+    {
       "name": "bad-magic",
       "description": "First byte changed: not an NBR1 envelope.",
       "keyB64url": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
