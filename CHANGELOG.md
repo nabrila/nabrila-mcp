@@ -1,3 +1,8 @@
+## 0.2.1
+
+- The entry of the MCP Registry has a description it accepts (100 characters at
+  most). Nothing else changes from 0.2.0.
+
 ## 0.2.0
 
 - `get_performance`: how the app ran on the tester's phone. Freezes and what
