@@ -112,10 +112,7 @@ function viewOf(event: ReportEvent): CountedView | null {
 
 export function correlate(events: readonly ReportEvent[]): Correlation {
   // Stable sort: events with the same tMs keep the order they arrived in.
-  const sorted = events
-    .map((event, index) => ({ event, index }))
-    .sort((a, b) => a.event.tMs - b.event.tMs || a.index - b.index)
-    .map(({ event }) => event);
+  const sorted = [...events].sort((a, b) => a.tMs - b.tMs);
 
   const tapIds: number[] = [];
   // A tap inside a mask has no position, so it gets no marker over the screenshot. A swipe gets

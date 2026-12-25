@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { holdLines } from '../engine/performance-text.ts';
 import { unstacked } from '../engine/replay-timeline.ts';
 import type { ReplayMeta } from '../engine/report-schema.ts';
-import { DATA_NOTICE, type OpenedReport } from './format.ts';
+import { DATA_NOTICE, secs, type OpenedReport } from './format.ts';
 
 /** Frames handed to the agent as images: enough to see the story, not to flood the context. */
 export const PREVIEW_FRAMES = 6;
@@ -17,7 +17,6 @@ export type ReplayOutput = {
   previews: { data: string; mimeType: 'image/jpeg' | 'image/png' }[];
 };
 
-const secs = (ms: number) => `${(ms / 1000).toFixed(3)}s`;
 const pad = (n: number, width: number) => String(n).padStart(width, '0');
 
 /** Indexes of `count` evenly spaced items out of `total`, first and last included. */
@@ -71,25 +70,29 @@ export async function writeReplay(
 
   if (meta.format === 'images' && blobs.format === 'images') {
     const width = String(meta.frames.length).length;
+    const available = meta.frames.flatMap((frame, i) => {
+      const bytes = blobs.frames[i];
+      return bytes ? [{ frame, i, bytes }] : [];
+    });
     const files = await Promise.all(
-      meta.frames.map(async (frame, i) => {
+      available.map(async ({ frame, i, bytes }) => {
         const ext = frame.format === 'jpeg' ? 'jpg' : 'png';
         const file = join(
           dir,
           `frame-${pad(i + 1, width)}-t${pad(Math.round(frame.tMs), 6)}ms.${ext}`
         );
-        await writeFile(file, blobs.frames[i]!, { mode: 0o600 });
+        await writeFile(file, bytes, { mode: 0o600 });
         return file;
       })
     );
-    const picks = evenlySpaced(meta.frames.length, PREVIEW_FRAMES);
+    const picks = evenlySpaced(available.length, PREVIEW_FRAMES);
     const text = [
       DATA_NOTICE,
       '',
-      `Replay of report ${report.id}: ${meta.frames.length} still frames in ${dir}`,
+      `Replay of report ${report.id}: ${available.length} still frames in ${dir}`,
       'Each frame with t (same clock as the events, see get_events):',
-      ...meta.frames.map(
-        (f, i) =>
+      ...available.map(
+        ({ frame: f }, i) =>
           `  ${picks.includes(i) ? '*' : ' '} t=${secs(f.tMs)} ${f.width}x${f.height} ${files[i]}`
       ),
       '',
@@ -97,9 +100,9 @@ export async function writeReplay(
       `Frames marked * (${picks.length}) are attached below as images, in order.`,
     ].join('\n');
     const previews = picks.map((i) => ({
-      data: Buffer.from(blobs.frames[i]!).toString('base64'),
+      data: Buffer.from(available[i]!.bytes).toString('base64'),
       mimeType:
-        meta.frames[i]!.format === 'jpeg' ? ('image/jpeg' as const) : ('image/png' as const),
+        available[i]!.frame.format === 'jpeg' ? ('image/jpeg' as const) : ('image/png' as const),
     }));
     return { text, previews };
   }

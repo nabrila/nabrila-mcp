@@ -2,33 +2,19 @@
  * Downloads an encrypted report and opens it on this machine. Only the report id reaches the
  * server; the key from `#k=` is used here and nowhere else (D10).
  */
-import { fromBase64url } from '../engine/base64url.ts';
-import { MAX_ENVELOPE_BYTES, readEnvelope } from '../engine/envelope.ts';
-import { parseManifest, type ReportManifest } from '../engine/report-schema.ts';
+import { MAX_ENVELOPE_BYTES } from '../engine/envelope.ts';
+import { openReport, type OpenedReport } from '../engine/report-crypto.ts';
 import { problems } from './errors.ts';
 import type { ReportLink } from './link.ts';
-import { splitAttachments, splitJsonSegment, type ReplayBlobs } from './payload.ts';
 
 export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
-
-/** Same cap as the viewer: a hostile report cannot inflate into gigabytes of JSON. */
-const MAX_JSON_BYTES = 4 * 1024 * 1024;
 
 export type Download = {
   bytes: Uint8Array;
   expiresAt: string | null;
-  /** `server`: a Team workspace also holds the key. */
-  custody: 'none' | 'server';
 };
 
-export type DecryptedReport = {
-  manifest: ReportManifest;
-  image: Uint8Array | null;
-  replay: ReplayBlobs | null;
-};
-
-/** A copy backed by a plain ArrayBuffer, which Web Crypto and Blob accept everywhere. */
-const own = (bytes: Uint8Array): Uint8Array<ArrayBuffer> => new Uint8Array(bytes);
+export type DecryptedReport = OpenedReport;
 
 async function readCapped(response: Response, max: number): Promise<Uint8Array | null> {
   const declared = Number(response.headers.get('content-length') ?? '0');
@@ -96,67 +82,15 @@ export async function downloadReport(fetcher: Fetcher, link: ReportLink): Promis
   return {
     bytes,
     expiresAt: response.headers.get('x-report-expires-at'),
-    custody: response.headers.get('x-report-key-custody') === 'server' ? 'server' : 'none',
   };
 }
 
-async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([own(bytes)]).stream().pipeThrough(new DecompressionStream('gzip'));
-  const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.length;
-      if (total > MAX_JSON_BYTES) {
-        await reader.cancel();
-        throw problems.tooLarge();
-      }
-      chunks.push(value);
-    }
-  } catch (error) {
-    if (error instanceof Error && error.name === 'ReportError') throw error;
-    throw problems.invalid();
-  }
-  return concat(chunks, total);
-}
-
-/** AES-256-GCM with the first 6 bytes as AAD, then the manifest, screenshot and replay. */
+/** The viewer and the MCP validate and open exactly the same bytes. */
 export async function decryptReport(bytes: Uint8Array, keyText: string): Promise<DecryptedReport> {
-  const raw = fromBase64url(keyText);
-  if (!raw || raw.length !== 32) throw problems.wrongKey();
-  const read = readEnvelope(bytes);
-  if (!read.ok) throw read.problem === 'too_large' ? problems.tooLarge() : problems.invalid();
-  const { envelope } = read;
-
-  let plain: Uint8Array;
-  try {
-    const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
-    const decrypted = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: own(envelope.iv), additionalData: own(envelope.aad), tagLength: 128 },
-      key,
-      own(envelope.sealed)
-    );
-    plain = new Uint8Array(decrypted);
-  } catch {
-    throw problems.wrongKey();
-  }
-
-  const parts = splitJsonSegment(plain);
-  if (!parts) throw problems.invalid();
-  let json = parts.json;
-  if (envelope.gzip) json = await gunzip(json);
-  else if (json.length > MAX_JSON_BYTES) throw problems.tooLarge();
-
-  let value: unknown;
-  try {
-    value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(json));
-  } catch {
-    throw problems.invalid();
-  }
-  const manifest = parseManifest(value);
-  if (!manifest) throw problems.invalid();
-  return { manifest, ...splitAttachments(parts.rest, manifest) };
+  const result = await openReport(bytes, keyText);
+  if (result.ok) return result.report;
+  if (result.problem === 'key' || result.problem === 'decrypt') throw problems.wrongKey();
+  if (result.problem === 'too_large' || bytes.length > MAX_ENVELOPE_BYTES)
+    throw problems.tooLarge();
+  throw problems.invalid();
 }

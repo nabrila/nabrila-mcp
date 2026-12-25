@@ -35,7 +35,6 @@ async function git(run: RunCommand, repo: string, args: string[]): Promise<RunRe
     return await run('git', ['-c', 'core.fsmonitor=false', ...args], repo);
   } catch {
     throw new ReportError(
-      'git_missing',
       'The `git` command was not found. Install git and make sure it is on the PATH of the program that runs this MCP server.'
     );
   }
@@ -46,7 +45,6 @@ function ok(result: RunResult, what: string): string {
   if (result.code !== 0) {
     const detail = result.stderr.trim().split('\n')[0];
     throw new ReportError(
-      'git_failed',
       `git could not ${what} (exit code ${result.code}${detail ? `: ${detail.slice(0, 200)}` : ', it may have timed out'}), so nothing can be said about what changed. Try again.`
     );
   }
@@ -59,16 +57,15 @@ async function confinedRepo(base: string, repo: string): Promise<string> {
   const wanted = resolve(root, repo);
   const info = await stat(wanted).catch(() => null);
   if (!info) {
-    throw new ReportError('repo_missing', `The folder ${wanted} does not exist.`);
+    throw new ReportError(`The folder ${wanted} does not exist.`);
   }
   if (!info.isDirectory()) {
-    throw new ReportError('repo_missing', `${wanted} is not a folder.`);
+    throw new ReportError(`${wanted} is not a folder.`);
   }
   const real = await realpath(wanted);
   const rel = relative(root, real);
   if (rel === '..' || rel.startsWith('../') || rel.startsWith('..\\') || isAbsolute(rel)) {
     throw new ReportError(
-      'repo_outside',
       `${wanted} is outside the folder this server runs in (${root}), so it was not read. Start the MCP server from the app's folder, or pass a folder inside it.`
     );
   }
@@ -89,7 +86,6 @@ export type ChangesOptions = {
 export async function changesSince(commit: string, options: ChangesOptions): Promise<string> {
   if (!COMMIT_SHAPE.test(commit)) {
     throw new ReportError(
-      'unknown_commit',
       'The commit in this report is not a git commit id (7 to 40 hex characters), so it was not used.'
     );
   }
@@ -97,20 +93,17 @@ export async function changesSince(commit: string, options: ChangesOptions): Pro
   const inside = await git(options.run, repo, ['rev-parse', '--is-inside-work-tree']);
   if (inside.code !== 0 || inside.stdout.trim() !== 'true') {
     throw new ReportError(
-      'not_a_repo',
       `${repo} is not a git checkout. Pass repo= with the folder of the app's repository.`
     );
   }
   const known = await git(options.run, repo, ['cat-file', '-e', `${commit}^{commit}`]);
   if (known.code !== 0 && /ambiguous/i.test(`${known.stderr}\n${known.stdout}`)) {
     throw new ReportError(
-      'ambiguous_commit',
       `The short commit ${commit} matches more than one object in ${repo}, so it cannot be told apart. Ask for a build made with the full commit (\`git rev-parse HEAD\`).`
     );
   }
   if (known.code !== 0) {
     throw new ReportError(
-      'unknown_commit',
       `Commit ${commit} is not in ${repo}. Run \`git fetch\` (the build may come from a branch you do not have) or pass repo= with the right checkout.`
     );
   }
@@ -136,7 +129,6 @@ export async function changesSince(commit: string, options: ChangesOptions): Pro
   const [ahead, behind] = sides;
   if (sides.length !== 2 || !Number.isInteger(ahead) || !Number.isInteger(behind)) {
     throw new ReportError(
-      'git_failed',
       'git answered something unreadable when comparing this checkout with the build.'
     );
   }
@@ -215,14 +207,14 @@ export async function changesSince(commit: string, options: ChangesOptions): Pro
       commit,
       'HEAD',
       '--',
-      options.path,
+      `:(top,literal)${options.path}`,
     ]);
     ok(diff, `diff ${options.path}`);
     out.push(
       '',
       diff.stdout.trim()
         ? `Diff of ${options.path} since that build:\n${cut(diff.stdout.trimEnd(), MAX_DIFF_CHARS)}`
-        : `${options.path} did not change since that build.`
+        : `No diff for ${options.path}. Check the path relative to the repository root.`
     );
   }
   // Commit messages and diffs are someone's text too: no invisible or reordering characters.

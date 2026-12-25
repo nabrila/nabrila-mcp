@@ -48,7 +48,6 @@ export const mp4 = (length = 64) => {
 };
 
 export const KEY = 'EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8';
-export const OTHER_KEY = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8';
 export const REPORT_ID = 'Zm9vYmFyYmF6cXV4cXV1eDEy';
 
 /** `[u32 json_length][gzip json][png][blobs…]`, sealed with AES-256-GCM and AAD = bytes 0..5. */

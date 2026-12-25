@@ -8,7 +8,7 @@ import { conditions, findings, type Condition } from './performance-findings';
 import { screenSummaries, type Graded, type Stutter } from './performance-screens';
 import type { PhoneClass, ReportPerformance, StallPart } from './report-performance';
 import type { HoldReason } from './replay-pace';
-import type { ReplayMeta } from './report-schema';
+import { wentBack, type ReplayMeta } from './report-schema';
 import { addressOf } from './http-address';
 import { statusText } from './http-text';
 import { reproStepText } from './repro-steps';
@@ -17,9 +17,10 @@ import type { Row } from './timeline-correlator';
 
 /** What each part of a picture is, in the words of a Flutter or React Native developer. */
 const PART_TEXT: Record<StallPart, string> = {
-  build: 'the UI thread was building the screen (build, layout, initState)',
+  build:
+    'the UI thread was building the screen (Flutter: build, layout, initState; React Native: creating and laying out native views)',
   raster: 'the GPU side was drawing it (shadows, blurs, clips, big images)',
-  busy: 'the UI thread was busy with other work (synchronous code: parsing, sorting, disk)',
+  busy: 'the thread of the app (in React Native, the JavaScript one) was busy with other work (synchronous code: parsing, sorting, rendering, disk)',
 };
 
 const CONDITION_TEXT: Record<Condition, string> = {
@@ -68,7 +69,12 @@ function rowText({ event }: Row): string {
                 ? { kind: 'swipe', way: event.swipe, target: event.targetHint, times: 1 }
                 : { kind: 'tap', target: event.targetHint, times: 1 }
             )
-          : reproStepText({ kind: 'open', route: event.toRoute, back: event.action === 'pop' });
+          : reproStepText({
+              kind: 'open',
+              route: event.toRoute,
+              back: wentBack(event),
+              ...(event.system && { system: true }),
+            });
       return step.charAt(0).toLowerCase() + step.slice(1);
     }
     case 'http': {

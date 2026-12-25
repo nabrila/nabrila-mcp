@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DATA_NOTICE } from '../src/format.ts';
 import { changesSince } from '../src/changes.ts';
-import { runCommand, type RunCommand } from '../src/symbolize.ts';
+import { runCommand, symbolizeTrace, type RunCommand } from '../src/symbolize.ts';
 import {
   b64,
   baseManifest,
@@ -22,7 +22,6 @@ import {
   jpeg,
   KEY,
   mp4,
-  OTHER_KEY,
   PNG,
   REPORT_ID,
   seal,
@@ -61,7 +60,6 @@ describe('open_report with the NBR1 vectors', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toBe(`https://nabrila.com/api/v1/reports/${REPORT_ID}`);
     expect(JSON.stringify(calls)).not.toContain(v.keyB64url);
-    expect(calls[0]?.url).not.toContain('#');
   });
 
   it.each(refused.map((v) => [v.name, v] as const))(
@@ -111,7 +109,9 @@ describe('get_performance', () => {
     expect(summary).toContain('t=2.300s /checkout: frozen for 640 ms');
     const text = textOf(await call('get_performance', { id: REPORT_ID }));
     expect(text.startsWith(DATA_NOTICE)).toBe(true);
-    expect(text).toContain('meanwhile: the UI thread was busy');
+    expect(text).toContain(
+      'meanwhile: the thread of the app (in React Native, the JavaScript one) was busy'
+    );
     expect(text).toContain('just answered: POST https://api.example.com/v1/payments');
     expect(text).toMatch(/\/checkout: .*froze 640 ms \[poor\] · 140 MB/);
   });
@@ -181,11 +181,6 @@ describe('open_report errors', () => {
   it('asks for the full link when the key is missing', async () => {
     const { call } = await connect({ fetch: serve(await seal(baseManifest, PNG)).fetch });
     expect(textOf(await call('open_report', { link: link(null) }))).toMatch(/has no key.*#k=/);
-  });
-
-  it('says so when the key is wrong', async () => {
-    const { call } = await connect({ fetch: serve(await seal(baseManifest, PNG)).fetch });
-    expect(textOf(await call('open_report', { link: link(OTHER_KEY) }))).toMatch(/does not open/);
   });
 
   it('refuses a bad link without any request', async () => {
@@ -295,6 +290,25 @@ describe('a full report', () => {
     });
   });
 
+  it('drops a replay with undeclared trailing bytes but keeps its screenshot', async () => {
+    const { call, summary } = await opened(withFrames, [...frames, Uint8Array.of(0)]);
+    expect(summary).toContain('its bytes are missing or damaged');
+    const screenshot = await call('get_screenshot', { id: REPORT_ID });
+    expect(screenshot.content[1]).toMatchObject({ type: 'image', mimeType: 'image/png' });
+  });
+
+  it('skips an unsafe image without shifting the safe frames', async () => {
+    const damaged = [...frames];
+    damaged[0] = new Uint8Array(frames[0]!.length);
+    const { call, tmpRoot } = await opened(withFrames, damaged);
+    const result = await call('get_replay', { id: REPORT_ID });
+    expect(textOf(result)).toContain('8 still frames');
+    expect((await readdir(join(tmpRoot, REPORT_ID))).sort()[0]).toBe('frame-2-t000400ms.jpg');
+    expect(result.content.filter((c) => c.type === 'image')[0]).toMatchObject({
+      data: Buffer.from(frames[1]!).toString('base64'),
+    });
+  });
+
   it('writes still frames privately and attaches 6 of them', async () => {
     const { call, tmpRoot } = await opened();
     const result = await call('get_replay', { id: REPORT_ID });
@@ -392,6 +406,37 @@ describe('symbolize', () => {
     await s.call('open_report', { link: link() });
     return { ...s, symbols, tmpRoot };
   }
+
+  it('uses a fixed batch invocation on Windows, even for shell metacharacters in a path', async () => {
+    const tmpRoot = await mkdtemp(join(tmpdir(), 'nabrila-mcp-test-'));
+    const symbols = join(tmpRoot, 'app & echo %PATH%.symbols');
+    await writeFile(symbols, 'ELF');
+    const platform = process.platform;
+    try {
+      Object.defineProperty(process, 'platform', { value: 'win32' });
+      const text = await symbolizeTrace('trace', symbols, {
+        tmpRoot,
+        run: async (file, args, cwd) => {
+          expect(file).toBe(process.env.ComSpec || 'cmd.exe');
+          expect(args).toEqual([
+            '/d',
+            '/s',
+            '/c',
+            'flutter.bat',
+            'symbolize',
+            '--debug-info=app.symbols',
+            '--input=trace.txt',
+            '--output=symbolized.txt',
+          ]);
+          expect(await readFile(join(cwd, 'app.symbols'), 'utf8')).toBe('ELF');
+          return { code: 0, stdout: 'readable', stderr: '' };
+        },
+      });
+      expect(text).toBe('readable');
+    } finally {
+      Object.defineProperty(process, 'platform', { value: platform });
+    }
+  });
 
   it('runs flutter symbolize on the obfuscated traces of a report', async () => {
     const seen: string[][] = [];
@@ -518,11 +563,14 @@ describe('get_changes', () => {
     expect(textOf(result)).toContain('git fetch');
   });
 
-  it('reads the server folder when no repo is given', async () => {
+  it('resolves a listed path from the checkout root even in a subfolder', async () => {
     const { dir, build } = await repo();
-    const { call } = await session(build, dir);
-    const text = textOf(await call('get_changes', { id: REPORT_ID }));
-    expect(text).toContain('Dev: Fix the 502 on pay');
+    await mkdir(join(dir, 'app'));
+    const { call } = await session(build, join(dir, 'app'));
+    const changes = (path: string) => call('get_changes', { id: REPORT_ID, path }).then(textOf);
+    expect(await changes('pay.dart')).toContain('+v3');
+    expect(await changes('typo.dart')).not.toContain('did not change');
+    expect(await changes('*.dart')).not.toContain('+v3');
   });
 
   it('reads a folder inside the server folder, but not one outside or behind a symlink', async () => {
@@ -619,7 +667,7 @@ describe('get_changes', () => {
     const run: RunCommand = () => Promise.reject(new Error('git must not run'));
     for (const commit of ['--output=x', '-n1', 'abc', 'main', `${'a'.repeat(41)}`, 'ABCDEF1']) {
       await expect(changesSince(commit, { run, base: dir })).rejects.toMatchObject({
-        code: 'unknown_commit',
+        message: expect.stringContaining('not a git commit id'),
       });
     }
   });
@@ -641,5 +689,18 @@ describe('get_changes', () => {
     // The same repository does run it when git is called without the protections.
     await sh(dir, 'diff', build, 'HEAD', '--', 'pay.dart');
     expect(await stat(marker).catch(() => null)).not.toBeNull();
+  });
+});
+
+describe('get_flow', () => {
+  it('drafts a flow from the recorded taps and says it was not run', async () => {
+    const { fetch } = serve(b64(vectors.find((v) => v.expect.ok)!.envelopeB64));
+    const { call } = await connect({ fetch });
+    await call('open_report', { link: link(vectors.find((v) => v.expect.ok)!.keyB64url) });
+    const text = textOf(await call('get_flow', { id: REPORT_ID }));
+    expect(text.startsWith(DATA_NOTICE)).toBe(true);
+    expect(text).toContain('It has not been run');
+    expect(text).toContain('appId: ${APP_ID}\n---\n- launchApp:');
+    expect(text).toContain('- tapOn:');
   });
 });

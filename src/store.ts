@@ -26,10 +26,7 @@ export class ReportStore {
     const report: OpenedReport = {
       ...decrypted,
       id: link.id,
-      origin: link.origin,
-      key: link.key,
       expiresAt: download.expiresAt,
-      custody: download.custody,
       correlation: correlate(decrypted.manifest.events),
     };
     this.#open.set(link.id, report);

@@ -1,3 +1,19 @@
+## 0.3.0
+
+- `get_flow`: a draft Maestro flow with the steps of the tester, to reach the screen
+  of the report. What the report hides or does not know is left as a `TODO`.
+- The steps and `get_events` say when the tester went back with the phone's own
+  back button or gesture.
+- The pictures of a replay are kept in a folder of their own for each session, and
+  one that is not safe to open is skipped without losing the rest or their times. As
+  in the viewer, a replay with bytes it does not declare is dropped and its
+  screenshot is kept.
+- Fixed: `get_changes` said that a file had not changed when the server ran in a
+  folder inside the repository. Its path now always counts from the root.
+- Fixed: `symbolize` did not start Flutter on Windows.
+- The server tells the agent that reports also come from React Native and from the
+  browser extension.
+
 ## 0.2.1
 
 - The entry of the MCP Registry has a description it accepts (100 characters at

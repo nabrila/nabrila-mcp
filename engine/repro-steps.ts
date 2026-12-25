@@ -4,13 +4,15 @@
  * points at an event. The viewer words them in its language; the MCP server in English.
  * Pure: no DOM, no Svelte, no messages.
  */
-import type { ReportManifest, SwipeWay } from './report-schema';
+import { routeName } from './replay-guide';
+import { wentBack, type ReportManifest, type SwipeWay } from './report-schema';
 import { headOf } from './safe-text';
 import { correlate, type Row } from './timeline-correlator';
 
 export type ReproStep =
   | { kind: 'start'; route: string | null }
-  | { kind: 'open'; route: string; back: boolean }
+  /** `system`: with the phone's own back button or gesture. */
+  | { kind: 'open'; route: string; back: boolean; system?: true }
   /** `masked`: inside `NabrilaMask`, where the SDK keeps neither the label nor the position. */
   | { kind: 'tap'; target: string | null; times: number; masked?: true }
   | { kind: 'swipe'; way: SwipeWay; target: string | null; times: number }
@@ -21,11 +23,8 @@ export type ReproStep =
 /** Steps beyond this are cut from the start: the last moments matter most. */
 export const MAX_STEPS = 25;
 
-/** Route names as people read them: `/product/:id?x=1` → `/product/:id`. */
-const routeName = (route: string): string => route.split('?')[0] || route;
-
 /** Path of a sanitized URL, without host or query, for a short step. */
-function shortUrl(url: string): string {
+export function shortUrl(url: string): string {
   try {
     const parsed = new URL(url);
     return parsed.pathname || '/';
@@ -79,7 +78,8 @@ function stepOf({ event, fail }: Row, seenErrors: Set<string>): ReproStep | null
       return {
         kind: 'open',
         route: routeName(event.toRoute),
-        back: event.action === 'pop',
+        back: wentBack(event),
+        ...(event.system && { system: true }),
       };
     case 'tap':
       if (event.swipe) {
@@ -114,7 +114,8 @@ export function reproStepText(step: ReproStep): string {
     case 'start':
       return step.route ? `Open the app on ${routeName(step.route)}` : 'Open the app';
     case 'open':
-      return step.back ? `Go back to ${step.route}` : `Go to ${step.route}`;
+      if (!step.back) return `Go to ${step.route}`;
+      return `Go back to ${step.route}${step.system ? " with the phone's back button or gesture" : ''}`;
     case 'tap': {
       const what = step.target
         ? `Tap "${step.target}"`

@@ -41,7 +41,7 @@ function extraOrigin(env: Record<string, string | undefined>): string | null {
 }
 
 const badLink = (why: string) =>
-  new ReportError('bad_link', `That is not a Nabrila report link: ${why}. Expected ${LINK_SHAPE}.`);
+  new ReportError(`That is not a Nabrila report link: ${why}. Expected ${LINK_SHAPE}.`);
 
 export function parseReportLink(
   input: string,

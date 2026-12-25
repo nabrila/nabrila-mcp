@@ -57,8 +57,5 @@ export const wait = (ms: number): Level => of(ms, LIMITS.wait);
  */
 export const start = (ms: number): Level => of(ms, LIMITS.start);
 
-/** A screen that stays still this long, in ms, is frozen and not only slow. */
-export const STALL_MS = 100;
-
 /** Movement shorter than this, in ms, says nothing about smoothness: one late picture decides it. */
 export const LEAST_MOVING_MS = 500;

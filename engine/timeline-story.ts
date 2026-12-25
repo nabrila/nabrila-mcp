@@ -5,7 +5,7 @@
  * Nothing is claimed as a cause. A request or a log goes under a touch only because it started
  * right after it, on the same screen, with no silence in between.
  */
-import type { ReportEvent } from './report-schema';
+import { wentBack, type ReportEvent } from './report-schema';
 import type { Row } from './timeline-correlator';
 
 /** A silence this long is said in the story; shorter ones are just the pace of a person. */
@@ -82,7 +82,7 @@ export function timelineStory(rows: readonly Row[], group: boolean): StoryItem[]
         key: `s${row.id}`,
         row,
         route: event.toRoute,
-        back: event.action === 'pop',
+        back: wentBack(event),
       });
       touchAt = null;
       continue;

@@ -35,7 +35,12 @@ export type NavigationEvent = {
   action: string;
   fromRoute: string | null;
   toRoute: string;
+  /** The phone's own back button or gesture did it: no touch of the app led there. */
+  system?: true;
 };
+/** Going back, by the app's own arrow or by the phone's button. */
+export const wentBack = (event: NavigationEvent): boolean =>
+  event.action === 'pop' || event.system === true;
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 export type LogEvent = {
   kind: 'log';
@@ -302,7 +307,9 @@ function event(v: unknown): ReportEvent | null {
       const toRoute = single(v.toRoute, 300);
       if (toRoute === null) return null;
       const action = single(v.action, 40) ?? 'push';
-      return { kind: 'navigation', tMs, action, fromRoute: single(v.fromRoute, 300), toRoute };
+      const fromRoute = single(v.fromRoute, 300);
+      const system = v.system === true && { system: true as const };
+      return { kind: 'navigation', tMs, action, fromRoute, toRoute, ...system };
     }
     case 'log': {
       const message = text(v.message, 4000);

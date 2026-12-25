@@ -4,7 +4,7 @@
  * comes from building the app with `--split-debug-info=<dir>` (and usually `--obfuscate`).
  */
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { ReportError } from './errors.ts';
 
@@ -42,16 +42,15 @@ async function symbolsFile(path: string): Promise<string> {
   const full = resolve(path);
   const info = await stat(full).catch(() => null);
   if (!info) {
-    throw new ReportError('symbols_missing', `Symbols file not found: ${full}. ${BUILD_HINT}`);
+    throw new ReportError(`Symbols file not found: ${full}. ${BUILD_HINT}`);
   }
   if (!info.isDirectory()) return full;
   const found = (await readdir(full)).filter((name) => name.endsWith('.symbols'));
   if (found.length === 1) return join(full, found[0]!);
   if (!found.length) {
-    throw new ReportError('symbols_missing', `No .symbols file in ${full}. ${BUILD_HINT}`);
+    throw new ReportError(`No .symbols file in ${full}. ${BUILD_HINT}`);
   }
   throw new ReportError(
-    'symbols_missing',
     `Several symbols files in ${full}; pass the one for the tester's device architecture: ${found.join(', ')}.`
   );
 }
@@ -71,16 +70,33 @@ export async function symbolizeTrace(
     const input = join(dir, 'trace.txt');
     const output = join(dir, 'symbolized.txt');
     await writeFile(input, trace, { mode: 0o600 });
+    // A batch file needs cmd on Windows. Nothing supplied by the caller goes into its command.
+    const windows = process.platform === 'win32';
+    if (windows) await copyFile(symbols, join(dir, 'app.symbols'));
     let result: RunResult;
     try {
-      result = await options.run(
-        'flutter',
-        ['symbolize', `--debug-info=${symbols}`, `--input=${input}`, `--output=${output}`],
-        dir
-      );
+      result = windows
+        ? await options.run(
+            process.env.ComSpec || 'cmd.exe',
+            [
+              '/d',
+              '/s',
+              '/c',
+              'flutter.bat',
+              'symbolize',
+              '--debug-info=app.symbols',
+              '--input=trace.txt',
+              '--output=symbolized.txt',
+            ],
+            dir
+          )
+        : await options.run(
+            'flutter',
+            ['symbolize', `--debug-info=${symbols}`, `--input=${input}`, `--output=${output}`],
+            dir
+          );
     } catch {
       throw new ReportError(
-        'flutter_missing',
         'The `flutter` command was not found. Install Flutter (https://docs.flutter.dev/get-started/install) and make sure `flutter` is on the PATH of the program that runs this MCP server.'
       );
     }
@@ -94,7 +110,6 @@ export async function symbolizeTrace(
         .map((line) => (line.length > 300 ? `${line.slice(0, 300)}…` : line))
         .join('\n');
       throw new ReportError(
-        'symbolize_failed',
         `flutter symbolize failed (exit ${result.code}). Check that the symbols match the exact build the tester used.\n${why}`
       );
     }

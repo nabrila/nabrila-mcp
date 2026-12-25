@@ -9,6 +9,7 @@
 import { buildCurl } from '../engine/curl-builder.ts';
 import { systemText } from '../engine/device-text.ts';
 import { statusText } from '../engine/http-text.ts';
+import { buildMaestroFlow } from '../engine/maestro-flow.ts';
 import { findings } from '../engine/performance-findings.ts';
 import {
   freezeLines,
@@ -28,11 +29,7 @@ export const DATA_NOTICE =
 
 export type OpenedReport = DecryptedReport & {
   id: string;
-  origin: string;
-  /** The base64url key from the link, kept in memory only, to answer the tester. */
-  key: string;
   expiresAt: string | null;
-  custody: 'none' | 'server';
   correlation: Correlation;
 };
 
@@ -42,11 +39,11 @@ export type EventKind = ReportEvent['kind'];
 const SLOW_ITEMS = 3;
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
-const secs = (tMs: number) => `${(tMs / 1000).toFixed(3)}s`;
+export const secs = (tMs: number) => `${(tMs / 1000).toFixed(3)}s`;
 const fixed = (n: number) => n.toFixed(2);
 /** `411.42857142857144` → `411.4`. */
 const short = (n: number) => String(Math.round(n * 10) / 10);
-const indent = (text: string, pad = '    ') =>
+export const indent = (text: string, pad = '    ') =>
   text
     .split('\n')
     .map((line) => pad + line)
@@ -76,7 +73,7 @@ export function eventLine(row: Row, image = true): string {
       return `${head} ${how} ${what} ${where}${marker}`;
     }
     case 'navigation':
-      return `${head} navigation ${e.action} ${e.fromRoute ?? '?'} -> ${e.toRoute}`;
+      return `${head} navigation ${e.action} ${e.fromRoute ?? '?'} -> ${e.toRoute}${e.system ? " (the phone's back button or gesture)" : ''}`;
     case 'log':
       return `${head} log ${e.level}: ${inline(e.message)}${fail}`;
     case 'http':
@@ -101,7 +98,11 @@ function replayLine(report: OpenedReport): string {
   const meta = report.manifest.replay;
   if (!meta) return 'none';
   if (!report.replay) return 'listed in the report, but its bytes are missing or damaged';
-  const frames = meta.format === 'mp4' ? unstacked(meta.frames) : meta.frames;
+  const blobs = report.replay;
+  const frames =
+    meta.format === 'mp4'
+      ? unstacked(meta.frames)
+      : meta.frames.filter((_, i) => blobs.format === 'images' && blobs.frames[i]);
   const span = frames.length
     ? ` covering t=${secs(frames[0]!.tMs)}..${secs(frames.at(-1)!.tMs)}`
     : '';
@@ -194,7 +195,7 @@ export function summaryText(report: OpenedReport): string {
   if (report.expiresAt) out.push(`Link expires: ${report.expiresAt}`);
   out.push(
     '',
-    `More: get_events("${report.id}", only_errors=true) · get_request("${report.id}", <#n of an http event>) · symbolize("${report.id}", debug_info_path) for obfuscated release traces.`
+    `More: get_events("${report.id}", only_errors=true) · get_request("${report.id}", <#n of an http event>) · get_flow("${report.id}") for a Maestro flow of the steps · symbolize("${report.id}", debug_info_path) for obfuscated release traces.`
   );
   return out.join('\n');
 }
@@ -224,6 +225,21 @@ export function eventsText(
   }
   const inOrder = lines.sort((a, b) => a.tMs - b.tMs).map(({ line }) => line);
   return `${head}\n\n${fenced(inOrder.join('\n'))}`;
+}
+
+/** A Maestro flow with the recorded steps, and what it still needs. */
+export function flowText(report: OpenedReport): string {
+  const { yaml, notes } = buildMaestroFlow(report.manifest);
+  return [
+    DATA_NOTICE,
+    '',
+    `A draft Maestro flow from the recorded steps of report ${report.id}. It has not been run.`,
+    ...notes.map((note) => `- ${note}`),
+    '',
+    fenced(yaml, 'yaml'),
+    '',
+    'Save it as flow.yaml and run: maestro test -e APP_ID=<the id of the app> flow.yaml',
+  ].join('\n');
 }
 
 /** How the app ran on the phone: what was slow, where, when and what was going on. */

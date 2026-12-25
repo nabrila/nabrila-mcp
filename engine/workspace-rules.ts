@@ -21,9 +21,6 @@ export const PLAN_LIMITS: Record<
   team: { apps: null, seats: 10, monthlyReports: 3000 },
 };
 
-/** Paid plans keep the report key on the server, so the inbox can open reports (D10). */
-export const keepsKey = (plan: Plan): boolean => plan !== 'free';
-
 /** Only Team has members, roles and invitations. */
 export const hasMembers = (plan: Plan): boolean => plan === 'team';
 
@@ -40,6 +37,7 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   'welcome',
   // `/app/demo`: the example workspace anyone may open without an account (D51, 0051).
   'demo',
+  'connect',
   'billing',
   'invite',
   // `/app/account`: the personal settings any signed-in person reaches (#18, #23).

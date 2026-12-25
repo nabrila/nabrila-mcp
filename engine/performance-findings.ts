@@ -157,8 +157,12 @@ function slowTaps(
     .filter(({ ms }) => isBad(answer(ms)))
     .map((tap) => ({
       ...tap,
-      row: rows.find(
-        ({ event }) => event.kind === 'tap' && Math.abs(event.tMs - tap.tMs) <= SAME_MOMENT_MS
+      // The event is of when the finger came down; the measure begins when it left.
+      row: rows.findLast(
+        ({ event }) =>
+          event.kind === 'tap' &&
+          event.tMs <= tap.tMs + SAME_MOMENT_MS &&
+          event.tMs >= tap.tMs - JUST_BEFORE_MS
       ),
       route: visitBefore(performance, tap.tMs)?.route ?? null,
       stalls: performance.stalls.filter(

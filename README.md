@@ -128,7 +128,8 @@ Then, with a real report: _"Open https://nabrila.com/r/…#k=… and fix the bug
 | `get_request(id, index)` | One HTTP request (`#n`): URL, status, timing, sizes, request and response headers and body previews (redacted on the phone), and an equivalent `curl`. |
 | `get_performance(id)` | How the app ran on the tester's phone: freezes (and whether the UI thread was building, drawing or busy with other code), slow answers to a tap, rough scrolling, screens and requests that took long, requests repeated in a burst or made one after another, memory and app start. Each with its screen, its time `t`, its level and what came just before, plus one line per screen. Needs an SDK that measures the app; in other reports only the requests are judged. |
 | `get_screenshot(id)` | The screenshot (PNG, with the tester's drawings) as image content. |
-| `get_replay(id)` | Writes the replay to a private temp folder (`<tmp>/nabrila-mcp/<id>/`, mode `700`) and returns the paths with each frame's time `t` on the same clock as the events. MP4 replays list `t -> video time` for `ffmpeg`; still-frame replays also return up to 6 evenly spaced frames as images. |
+| `get_replay(id)` | Writes the replay to a private temp folder (`<tmp>/nabrila-mcp-<session>/<id>/`, mode `700`) and returns the paths with each frame's time `t` on the same clock as the events. MP4 replays list `t -> video time` for `ffmpeg`; still-frame replays also return up to 6 evenly spaced frames as images. |
+| `get_flow(id)` | A draft [Maestro](https://maestro.mobile.dev/) flow with the tester's steps, to reach the screen of the report: taps by text (or by position when the element has none), swipes and the phone's back button. What the report hides or does not know (a PIN, typed text, a signed-in session) is left as a `TODO`, with notes on what to check before running it. |
 | `get_changes(id, repo?, path?)` | What changed since the tester's build: commits after it, the last commits in it, the files changed and, with `path`, that diff. Runs `git` in your checkout (the server's folder by default, or a folder inside it: anything outside is refused); the output is fenced as data, like report content. Needs builds that carry their commit: `--dart-define=NABRILA_COMMIT=$(git rev-parse HEAD)` in Flutter, or the `commit` option of `Nabrila.start` in React Native. |
 | `symbolize(id \| stack_trace, debug_info_path, index?)` | Runs `flutter symbolize` on the report's obfuscated stack traces (or on a given one) and returns them with `file:line` frames. |
 
@@ -155,7 +156,8 @@ to `symbolize` and, through `git`, the checkout you point `get_changes` at: the
 folder the server runs in or one inside it (real paths are compared, so `..` and
 symlinks cannot leave it). It
 writes only to private temp folders (the replay, and the stack traces it hands
-to `flutter symbolize`). The only programs it runs are `flutter symbolize` and
+to `flutter symbolize`, plus a temporary copy of the symbols on Windows so
+the batch command never includes a user-supplied path). The only programs it runs are `flutter symbolize` and
 read-only `git` commands (`rev-parse`, `cat-file`, `log`, `diff`), run with
 `--no-ext-diff --no-textconv` and `core.fsmonitor` off so a repository's own
 config cannot start programs, and only with a commit that is 7 to 40 hex
