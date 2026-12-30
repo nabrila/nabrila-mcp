@@ -4,7 +4,8 @@
  *   0..3   magic "NBR1"     4..4  version 0x01     5..5  flags (bit 0: JSON is gzip)
  *   6..17  iv (96 bits)     18..  AES-256-GCM ciphertext followed by its 16-byte tag
  *
- * Bytes 0..5 are the AAD. Inside, once decrypted: [uint32_be json_length][json][png][replay].
+ * Bytes 0..5 are the AAD. Inside, once decrypted: [uint32_be json_length][json][screenshot][replay].
+ * The screenshot is a PNG or a JPEG: its own bytes say which, the manifest does not.
  * The replay is optional: one MP4 or one picture per frame, with lengths given by the manifest.
  */
 
@@ -180,8 +181,14 @@ export const isPaintablePng = (bytes: Uint8Array): boolean =>
   fitsToPaint(pngSize(bytes), pngDepth(bytes) > 8 ? MAX_IMAGE_PIXELS / 2 : MAX_IMAGE_PIXELS) &&
   isPlainPng(bytes);
 
-/** A replay JPEG with a readable size within the limits and 8-bit samples; shared with the MCP. */
+/** A JPEG with a readable size within the limits and 8-bit samples; shared with the MCP. */
 export const isPaintableJpeg = (bytes: Uint8Array): boolean => fitsToPaint(jpegSize(bytes));
+
+/** What a screenshot is, read from its bytes; null when it is not a picture safe to paint. */
+export const screenshotType = (bytes: Uint8Array): 'image/png' | 'image/jpeg' | null => {
+  if (isPaintablePng(bytes)) return 'image/png';
+  return isPaintableJpeg(bytes) ? 'image/jpeg' : null;
+};
 
 /** An MP4 starts with its `ftyp` box; anything else is not given to the video element. */
 const isMp4 = (bytes: Uint8Array): boolean =>
@@ -239,19 +246,19 @@ function cutReplay(tail: Uint8Array, replay: MediaLayout['replay']): ReplayBlobs
 /**
  * Cuts the screenshot and the replay out of what follows the JSON. Without `screenshotBytes`
  * (reports made before the replay) everything is the screenshot. When the declared lengths do
- * not add up exactly, the replay is dropped and the screenshot kept. An image that is not a PNG,
- * or is too large to paint safely, is dropped too. Never throws.
+ * not add up exactly, the replay is dropped and the screenshot kept. An image that is neither a
+ * PNG nor a JPEG, or is too large to paint safely, is dropped too. Never throws.
  */
 export function splitMedia(
   media: Uint8Array,
   layout: MediaLayout
 ): { image: Uint8Array | null; replay: ReplayBlobs | null } {
   const shotLength = layout.screenshotBytes;
-  if (shotLength === null) return { image: isPaintablePng(media) ? media : null, replay: null };
+  if (shotLength === null) return { image: screenshotType(media) ? media : null, replay: null };
   if (shotLength > media.length) return { image: null, replay: null };
   const shot = media.subarray(0, shotLength);
   return {
-    image: isPaintablePng(shot) ? shot : null,
+    image: screenshotType(shot) ? shot : null,
     replay: cutReplay(media.subarray(shotLength), layout.replay),
   };
 }

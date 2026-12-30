@@ -298,6 +298,28 @@ describe('a full report', () => {
     expect(result.content[1]).toMatchObject({ data: Buffer.from(deep).toString('base64') });
   });
 
+  it('returns a JPEG screenshot with its own type, next to a replay', async () => {
+    const shot = jpeg(7, 60);
+    const manifest = { ...withFrames, screenshotBytes: shot.length };
+    const { call, summary } = await opened(manifest, frames, shot);
+    expect(summary).toContain('Screenshot: yes');
+    const result = await call('get_screenshot', { id: REPORT_ID });
+    expect(result.content[1]).toEqual({
+      type: 'image',
+      data: Buffer.from(shot).toString('base64'),
+      mimeType: 'image/jpeg',
+    });
+    expect(textOf(await call('get_replay', { id: REPORT_ID }))).toContain('9 still frames');
+  });
+
+  it('says there is no screenshot when it is not a picture it can name', async () => {
+    const { call, summary } = await opened(baseManifest, [], new Uint8Array(PNG.length));
+    expect(summary).toContain('Screenshot: none');
+    const result = await call('get_screenshot', { id: REPORT_ID });
+    expect(result.content).toHaveLength(1);
+    expect(textOf(result)).toContain('has no screenshot');
+  });
+
   it('drops a replay with undeclared trailing bytes but keeps its screenshot', async () => {
     const { call, summary } = await opened(withFrames, [...frames, Uint8Array.of(0)]);
     expect(summary).toContain('its bytes are missing or damaged');

@@ -414,6 +414,78 @@
         "ok": false,
         "problem": "manifest"
       }
+    },
+    {
+      "name": "jpeg-image",
+      "description": "The screenshot is a JPEG: its bytes say so, the manifest does not.",
+      "keyB64url": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+      "envelopeB64": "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",
+      "expect": {
+        "ok": true,
+        "manifest": {
+          "schemaVersion": 1,
+          "capturedAt": "2026-11-26T14:03:07.120Z",
+          "note": "El botón Pagar no responde después de elegir la tarjeta",
+          "app": {
+            "appName": "Tienda Demo",
+            "appVersion": "2.4.0",
+            "buildNumber": "118",
+            "flutterVersion": "3.38.1",
+            "sdkVersion": "0.1.0",
+            "activeRoute": "/checkout"
+          },
+          "device": {
+            "platform": "android",
+            "osVersion": "15",
+            "logicalWidth": 412,
+            "logicalHeight": 915,
+            "pixelRatio": 2.625,
+            "textScaleFactor": 1,
+            "locale": "es-BO"
+          },
+          "events": [
+            {
+              "kind": "navigation",
+              "tMs": 0,
+              "action": "push",
+              "fromRoute": "/cart",
+              "toRoute": "/checkout"
+            },
+            {
+              "kind": "tap",
+              "tMs": 1840,
+              "xNorm": 0.5,
+              "yNorm": 0.62,
+              "targetHint": "Visa •••• 4242"
+            },
+            {
+              "kind": "http",
+              "tMs": 2210,
+              "method": "POST",
+              "sanitizedUrl": "https://api.example.com/v1/payments?token=[REDACTED]",
+              "statusCode": 502,
+              "durationMs": 1290,
+              "reqBytes": 312,
+              "resBytes": 58
+            },
+            {
+              "kind": "tap",
+              "tMs": 3605,
+              "xNorm": 0.5,
+              "yNorm": 0.91,
+              "targetHint": "Pagar"
+            },
+            {
+              "kind": "log",
+              "tMs": 3611,
+              "level": "error",
+              "message": "PaymentException: gateway timeout",
+              "stackTrace": "#0 PaymentService.pay (package:shop/payment.dart:88:7)"
+            }
+          ]
+        },
+        "imageB64": "/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAACKADAAQAAAABAAAAEAAAAAD/7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBOmACZjs+EJ+/8AAEQgAEAAIAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMAAQEBAQEBAgEBAgMCAgIDBAMDAwMEBQQEBAQEBQYFBQUFBQUGBgYGBgYGBgcHBwcHBwgICAgICQkJCQkJCQkJCf/bAEMBAQEBAgICBAICBAkGBQYJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCf/dAAQAAf/aAAwDAQACEQMRAD8A/D+iiiv9wD+Jz//Z"
+      }
     }
   ]
 }

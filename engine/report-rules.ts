@@ -7,6 +7,14 @@ const APP_KEY = /^nbr_[A-Za-z0-9_-]{43}$/;
 /** At least 128 random bits in base64url, so ids cannot be enumerated. */
 const REPORT_ID = /^[A-Za-z0-9_-]{22,64}$/;
 
+/**
+ * An SDK marks with it a report that waited in its outbox (`1`). Those count apart from the new
+ * ones in the burst limit of the key, so a team that comes back online together does not get in
+ * the way of someone who is sending a report. SDKs up to 0.8.2 (Flutter) and 0.5.2 (React Native)
+ * do not send it: all their uploads count together, as before.
+ */
+export const SAVED_HEADER = 'x-nabrila-saved';
+
 export const REPORT_ID_BYTES = 16;
 
 export const FLAG_REASONS = ['illegal', 'malware', 'personal_data', 'spam', 'other'] as const;

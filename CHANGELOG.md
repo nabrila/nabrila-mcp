@@ -1,3 +1,9 @@
+## 0.3.3
+
+- `get_screenshot` also returns a screenshot that is a JPEG, with its own type. The type is
+  read from the picture and not from what the report says, and the limits on its size are the
+  same. Versions up to 0.3.2 say that such a report has no screenshot.
+
 ## 0.3.2
 
 - Fixed: `get_screenshot` said that a report had no screenshot when its picture had 16

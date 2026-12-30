@@ -2,6 +2,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import * as z from 'zod';
+import { screenshotType } from '../engine/envelope.ts';
 import { fenced } from '../engine/safe-text.ts';
 import type { Row } from '../engine/timeline-correlator.ts';
 import { ReportError } from './errors.ts';
@@ -23,7 +24,7 @@ import { writeReplay } from './replay.ts';
 import { ReportStore } from './store.ts';
 import { looksObfuscated, symbolizeTrace, type RunCommand } from './symbolize.ts';
 
-export const VERSION = '0.3.2';
+export const VERSION = '0.3.3';
 
 const MAX_TRACES = 5;
 
@@ -166,21 +167,22 @@ export function createServer(deps: ServerDeps): McpServer {
     {
       title: 'Get the report screenshot',
       description:
-        'The screenshot the tester sent (PNG, with their drawings on it). The last taps and the pointed element are given as normalized x/y (0..1) in open_report and get_events.',
+        'The screenshot the tester sent (PNG or JPEG, with their drawings on it). The last taps and the pointed element are given as normalized x/y (0..1) in open_report and get_events.',
       inputSchema: { id: ID },
       annotations: { readOnlyHint: true },
     },
     ({ id }) =>
       guard(async () => {
         const report = await store.get(id);
-        if (!report.image) return text(`Report ${report.id} has no screenshot.`);
+        const mimeType = report.image && screenshotType(report.image);
+        if (!report.image || !mimeType) return text(`Report ${report.id} has no screenshot.`);
         return {
           content: [
             { type: 'text', text: `${DATA_NOTICE}\n\nScreenshot of report ${report.id}:` },
             {
               type: 'image',
               data: Buffer.from(report.image).toString('base64'),
-              mimeType: 'image/png',
+              mimeType,
             },
           ],
         };
