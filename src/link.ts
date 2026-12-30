@@ -2,7 +2,7 @@
  * Reads a report link (`https://nabrila.com/r/<id>#k=<key>`). The key stays in this process:
  * the download URL built here carries only the id.
  */
-import { keyFromHash } from '../engine/report-link.ts';
+import { keyFromHash, mayStillArrive } from '../engine/report-link.ts';
 import {
   EXAMPLE_REPORT_FILE,
   EXAMPLE_REPORT_ID,
@@ -18,6 +18,8 @@ export type ReportLink = {
   key: string | null;
   /** Where the encrypted file is downloaded from: no fragment, no key. */
   downloadUrl: string;
+  /** Shared as it was sent, so a report that is not there may still arrive. */
+  fresh: boolean;
 };
 
 /** Plain http only for a Nabrila running on this machine. */
@@ -85,7 +87,8 @@ export function parseReportLink(
   const downloadUrl = example
     ? `${url.origin}${EXAMPLE_REPORT_FILE}`
     : `${url.origin}/api/v1/reports/${encodeURIComponent(id)}`;
-  return { id, origin: url.origin, key, downloadUrl };
+  const fresh = mayStillArrive(id, url.hash, Date.now());
+  return { id, origin: url.origin, key, downloadUrl, fresh };
 }
 
 /** True when the text looks like a link rather than a bare id. */

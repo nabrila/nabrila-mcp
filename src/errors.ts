@@ -18,6 +18,10 @@ export const problems = {
     new ReportError(
       'Report not found. The link may be mistyped or cut, or the report was never uploaded.'
     ),
+  notArrived: () =>
+    new ReportError(
+      'This report has not arrived yet: the phone that sent it may still be uploading it or be offline, so try the same link again in a minute.'
+    ),
   expired: () =>
     new ReportError(
       'This report has expired and its encrypted file was deleted. Ask the tester to send a new report.'

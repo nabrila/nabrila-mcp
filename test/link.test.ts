@@ -10,7 +10,18 @@ describe('parseReportLink', () => {
       origin: 'https://nabrila.com',
       key: KEY,
       downloadUrl: `https://nabrila.com/api/v1/reports/${REPORT_ID}`,
+      fresh: false,
     });
+  });
+
+  it('knows a link shared as it was sent, and keeps that out of the download URL too', () => {
+    const id = REPORT_ID.slice(0, 22);
+    const at = Math.floor(Date.now() / 1000);
+    const link = parseReportLink(`https://nabrila.com/r/${id}#k=${KEY}&at=${at}`);
+    expect(link).toMatchObject({ fresh: true, key: KEY });
+    expect(link.downloadUrl).toBe(`https://nabrila.com/api/v1/reports/${id}`);
+    const old = parseReportLink(`https://nabrila.com/r/${id}#k=${KEY}&at=${at - 8 * 86_400}`);
+    expect(old.fresh).toBe(false);
   });
 
   it('accepts links wrapped by chat or Markdown, and a trailing slash', () => {

@@ -6,6 +6,28 @@ export function keyFromHash(hash: string): string | null {
   return key ? key : null;
 }
 
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/** How long a phone keeps a report it could not send (`maxAge` in the SDKs' outbox). */
+const OUTBOX_DAYS = 7;
+/** The id an upload gets (`reportIdOf`): a cut link is mistyped, not on its way. */
+const UPLOADED_ID = /^[A-Za-z0-9_-]{22}$/;
+
+/**
+ * Whether a link that finds no report may still be waiting for it. An SDK that shows the link at
+ * Send adds when it was sent, `&at=<Unix seconds>`, to the fragment: like the key, it never
+ * reaches the server. It counts for the 7 days a phone keeps a report it could not send, and a
+ * phone's clock may run up to a day ahead. A link without it is not waiting for anything.
+ */
+export function mayStillArrive(id: string, hash: string, nowMs: number): boolean {
+  const at = new URLSearchParams(hash.replace(/^#/, '')).get('at') ?? '';
+  if (!UPLOADED_ID.test(id) || !/^\d{10}$/.test(at)) return false;
+  const age = nowMs - Number(at) * 1000;
+  return age > -DAY && age < OUTBOX_DAYS * DAY;
+}
+
 /**
  * The link to a report, built from its parts and never copied from the address bar: whatever
  * someone appended after `#k=…` stays out of what is shared or sent to an agent (CL-16). Without
@@ -20,10 +42,6 @@ export type RelativeParts = {
   value: number;
   unit: 'second' | 'minute' | 'hour' | 'day' | 'month';
 };
-
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
 
 /**
  * How long ago something happened, as a negative value and the unit for `Intl.RelativeTimeFormat`.

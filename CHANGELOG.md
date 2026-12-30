@@ -1,3 +1,9 @@
+## 0.3.4
+
+- A link that says when it was sent (`&at=` after its key) and has no report yet is
+  answered with "it has not arrived yet" instead of "not found". The Flutter
+  SDK makes such links from version 0.8.5 and the React Native one from 0.5.5.
+
 ## 0.3.3
 
 - `get_screenshot` also returns a screenshot that is a JPEG, with its own type. The type is

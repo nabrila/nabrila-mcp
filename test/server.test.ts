@@ -169,6 +169,17 @@ describe('open_report errors', () => {
     expect(textOf(result)).toMatch(message);
   });
 
+  it('says that a report sent just now may still arrive, and only then', async () => {
+    const fresh = `https://nabrila.com/r/${'r'.repeat(22)}#k=${KEY}&at=${Math.floor(Date.now() / 1000)}`;
+    // The second one is what the server says while the report's file is still being stored.
+    for (const answer of [json(404, { error: 'not_found' }), json(410, { error: 'expired' })]) {
+      const { call } = await connect({ fetch: serve(answer).fetch });
+      const text = textOf(await call('open_report', { link: fresh }));
+      expect(text).toMatch(/has not arrived yet.*try the same link again/);
+      expect(text).not.toMatch(/not found|expired/i);
+    }
+  });
+
   it('explains a network failure', async () => {
     const { call } = await connect({
       fetch: () => Promise.reject(new Error('getaddrinfo ENOTFOUND')),

@@ -1,10 +1,11 @@
 /** Rules shared by the report API and the viewer (architecture.md, sections 3.3 and 3.5). */
 
+import { toBase64url } from './base64url';
 import { quotaResetsOn } from './panel-summary';
 
 /** `nbr_` + 32 random bytes in base64url, as `private.generate_app_key()` makes it. */
 const APP_KEY = /^nbr_[A-Za-z0-9_-]{43}$/;
-/** At least 128 random bits in base64url, so ids cannot be enumerated. */
+/** At least 128 bits nobody can guess, in base64url, so ids cannot be enumerated. */
 const REPORT_ID = /^[A-Za-z0-9_-]{22,64}$/;
 
 /**
@@ -16,6 +17,14 @@ const REPORT_ID = /^[A-Za-z0-9_-]{22,64}$/;
 export const SAVED_HEADER = 'x-nabrila-saved';
 
 export const REPORT_ID_BYTES = 16;
+
+/**
+ * The id of an uploaded report: the first 128 bits of the SHA-256 of its envelope, so the phone
+ * that sealed it can know its link before the upload ends. The envelope is encrypted with a key
+ * and an IV made for it alone, so its hash is as hard to guess as random bits.
+ */
+export const reportIdOf = (envelopeHash: Uint8Array): string =>
+  toBase64url(envelopeHash.subarray(0, REPORT_ID_BYTES));
 
 export const FLAG_REASONS = ['illegal', 'malware', 'personal_data', 'spam', 'other'] as const;
 export type FlagReason = (typeof FLAG_REASONS)[number];

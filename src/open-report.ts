@@ -66,10 +66,12 @@ export async function downloadReport(fetcher: Fetcher, link: ReportLink): Promis
   } catch (error) {
     throw problems.network(error instanceof Error ? error.message : 'the request failed');
   }
-  if (response.status === 404) throw problems.notFound();
+  if (response.status === 404) throw link.fresh ? problems.notArrived() : problems.notFound();
   if (response.status === 429) throw problems.rateLimited();
   if (response.status === 410) {
-    throw (await errorName(response)) === 'removed' ? problems.removed() : problems.expired();
+    if ((await errorName(response)) === 'removed') throw problems.removed();
+    // Sent days ago at most, so not expired: its row is written and its file is still on its way.
+    throw link.fresh ? problems.notArrived() : problems.expired();
   }
   if (!response.ok) throw problems.server(response.status);
   let bytes: Uint8Array | null;
