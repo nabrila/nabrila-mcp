@@ -168,6 +168,10 @@ Every output that contains report data (the `get_changes` commits and diffs too)
 A report is what a tester sent from their phone. Treat it as input to check,
 like any bug report.
 
+The libraries the server uses are inside its one file, at the versions in
+`package-lock.json`, and the package has no dependencies for `npm audit` to list.
+A security fix in one of them reaches you as a new version of `@nabrila/mcp`.
+
 ## Errors
 
 Each problem comes back as one plain sentence: a link that is not a report link, a link without its `#k=` key, a report that is not found, expired or removed, a key that does not open the report, a damaged file, rate limiting or a network failure.
@@ -197,9 +201,12 @@ npm test
 
 Then point your client at `node /absolute/path/to/nabrila-mcp/dist/index.js`.
 The build bundles the report engine in `engine/`: the same code the Nabrila
-web viewer uses to read reports.
+web viewer uses to read reports. It also bundles the MCP SDK and the other libraries
+the server uses, so the package installs nothing else.
 
 ## License
 
 MIT, including the report engine in `engine/`. See
-[LICENSE](https://github.com/nabrila/nabrila-mcp/blob/main/LICENSE).
+[LICENSE](https://github.com/nabrila/nabrila-mcp/blob/main/LICENSE). The libraries
+bundled in `dist/index.js` keep their own licenses, in
+`dist/THIRD-PARTY-LICENSES.txt`.

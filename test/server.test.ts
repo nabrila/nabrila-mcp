@@ -221,10 +221,10 @@ describe('a full report', () => {
     },
   };
 
-  async function opened(manifest: unknown = withFrames, blobs: Uint8Array[] = frames) {
+  async function opened(manifest: unknown = withFrames, blobs: Uint8Array[] = frames, shot = PNG) {
     const tmpRoot = await mkdtemp(join(tmpdir(), 'nabrila-mcp-test-'));
     const session = await connect({
-      fetch: serve(await seal(manifest, PNG, blobs)).fetch,
+      fetch: serve(await seal(manifest, shot, blobs)).fetch,
       tmpRoot,
     });
     const summary = textOf(await session.call('open_report', { link: link() }));
@@ -288,6 +288,14 @@ describe('a full report', () => {
       data: Buffer.from(PNG).toString('base64'),
       mimeType: 'image/png',
     });
+  });
+
+  it('returns a screenshot of 16 bits per channel, from a wide-color screen', async () => {
+    const deep = new Uint8Array(PNG);
+    deep[24] = 16;
+    const { call } = await opened(baseManifest, [], deep);
+    const result = await call('get_screenshot', { id: REPORT_ID });
+    expect(result.content[1]).toMatchObject({ data: Buffer.from(deep).toString('base64') });
   });
 
   it('drops a replay with undeclared trailing bytes but keeps its screenshot', async () => {

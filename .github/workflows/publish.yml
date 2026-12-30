@@ -45,7 +45,9 @@ jobs:
       # Trusted publishing needs npm 11.5.1 or newer.
       - run: npm install --global npm@11.6.2
       - run: npm ci --no-audit --no-fund
-      - run: npm audit --omit=dev --audit-level=high
+      # Everything, not only what npm installs next to the package (nothing): the libraries inside the
+      # bundle are devDependencies.
+      - run: npm audit --audit-level=high
       - run: npm run typecheck
       - run: npm test
       - run: npm run build

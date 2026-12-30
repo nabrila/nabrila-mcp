@@ -1,3 +1,13 @@
+## 0.3.2
+
+- Fixed: `get_screenshot` said that a report had no screenshot when its picture had 16
+  bits per channel, as Flutter makes it on a screen with wide color. It is returned now,
+  in reports already sent too. The limit on the memory a picture takes is the same.
+- The first start is faster: the package is now one file with its libraries inside,
+  so `npx` downloads 1 package instead of about 100. The tools and their answers are the
+  same. The licenses of those libraries are in `dist/THIRD-PARTY-LICENSES.txt`, and
+  a security fix in one of them comes as a new version of this package.
+
 ## 0.3.1
 
 - `get_events` prints a stack trace that repeats once. The later events with the same

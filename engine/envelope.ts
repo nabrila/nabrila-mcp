@@ -85,7 +85,8 @@ export async function keyOpensEnvelope(bytes: Uint8Array, key: Uint8Array): Prom
  * Largest picture the viewer decodes. A PNG of a few KB can declare 60000×60000 pixels and
  * freeze the tab when painted, so the size in its header is checked before any decoding. The
  * SDK captures at most 1440 px on the longest side; 4096 px and 12 MP leave room and keep a
- * decoded picture under ~48 MB on a phone (AUD-16).
+ * decoded picture under ~48 MB on a phone (AUD-16). A PNG of 16 bits per channel takes twice the
+ * memory for each pixel, so it gets half the pixels.
  */
 export const MAX_IMAGE_SIDE = 4096;
 export const MAX_IMAGE_PIXELS = 12_000_000;
@@ -103,13 +104,17 @@ export function pngSize(bytes: Uint8Array): { width: number; height: number } | 
 const chunkType = (bytes: Uint8Array, at: number): string =>
   String.fromCharCode(...bytes.subarray(at, at + 4));
 
+/** Bits per channel, from the IHDR chunk. */
+const pngDepth = (bytes: Uint8Array): number => bytes[24] ?? 0;
+
 /**
- * A PNG that decodes into one picture of at most 8 bits per channel. 16-bit channels double the
- * memory, and an animated PNG (an `acTL` chunk before the image data) decodes every frame.
- * A file cut before its image data is left to the browser, which just fails to show it.
+ * A PNG that decodes into one picture: an animated one (an `acTL` chunk before the image data)
+ * decodes every frame. 16 bits per channel is the most a PNG can have; Flutter sends it from a
+ * phone with a wide-color screen. A file cut before its image data is left to the browser, which
+ * just fails to show it.
  */
 function isPlainPng(bytes: Uint8Array): boolean {
-  if ((bytes[24] ?? 0) > 8) return false;
+  if (pngDepth(bytes) > 16) return false;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   for (let at = 8; at + 8 <= bytes.length; at += 12 + view.getUint32(at, false)) {
     const type = chunkType(bytes, at + 4);
@@ -155,13 +160,16 @@ export function jpegSize(bytes: Uint8Array): { width: number; height: number } |
   return null;
 }
 
-const fitsToPaint = (size: { width: number; height: number } | null): boolean =>
+const fitsToPaint = (
+  size: { width: number; height: number } | null,
+  maxPixels = MAX_IMAGE_PIXELS
+): boolean =>
   size !== null &&
   size.width > 0 &&
   size.height > 0 &&
   size.width <= MAX_IMAGE_SIDE &&
   size.height <= MAX_IMAGE_SIDE &&
-  size.width * size.height <= MAX_IMAGE_PIXELS;
+  size.width * size.height <= maxPixels;
 
 /** The size a picture really has, whatever the manifest says of it; null when it is not one. */
 export const imageSize = (bytes: Uint8Array): { width: number; height: number } | null =>
@@ -169,7 +177,8 @@ export const imageSize = (bytes: Uint8Array): { width: number; height: number } 
 
 /** A screenshot or replay PNG that is safe to hand to the browser; the MCP server uses it too. */
 export const isPaintablePng = (bytes: Uint8Array): boolean =>
-  fitsToPaint(pngSize(bytes)) && isPlainPng(bytes);
+  fitsToPaint(pngSize(bytes), pngDepth(bytes) > 8 ? MAX_IMAGE_PIXELS / 2 : MAX_IMAGE_PIXELS) &&
+  isPlainPng(bytes);
 
 /** A replay JPEG with a readable size within the limits and 8-bit samples; shared with the MCP. */
 export const isPaintableJpeg = (bytes: Uint8Array): boolean => fitsToPaint(jpegSize(bytes));
