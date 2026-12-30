@@ -45,6 +45,12 @@ describe('the published package', () => {
     expect(code).not.toMatch(/__require\(["']/);
   });
 
+  it('starts with a line that npm turns into a command on every system', () => {
+    // npm reads it to write `nabrila-mcp.cmd` on Windows; a `\r` in it breaks the other systems.
+    expect(code.startsWith('#!/usr/bin/env node\n')).toBe(true);
+    expect(code).not.toContain('\r');
+  });
+
   it('carries the license of every library in it', async () => {
     const licenses = await readFile(join(built, 'THIRD-PARTY-LICENSES.txt'), 'utf8');
     // esbuild names the source of each part: `// node_modules/zod/v4/core/core.js`.
@@ -53,7 +59,46 @@ describe('the published package', () => {
     );
     expect(names).toContain('@modelcontextprotocol/sdk');
     expect(names).toContain('zod');
-    for (const name of names) expect(licenses).toContain(`\n${name} `);
+    // At the version of the lockfile, which is the file Dependabot watches.
+    const lock = JSON.parse(await readFile(join(root, 'package-lock.json'), 'utf8'));
+    for (const name of names) {
+      const { version } = lock.packages[`node_modules/${name}`];
+      expect(licenses).toContain(`\n${name} ${version} (`);
+    }
+  });
+
+  it('fails the audit for a vulnerability in a library, and when npm does not answer', async () => {
+    let status = 200;
+    let known: Record<string, unknown[]> = {};
+    let asked: Record<string, string[]> = {};
+    const npm = createServer((request, response) => {
+      let body = '';
+      request.on('data', (data) => (body += data));
+      request.on('end', () => {
+        asked = JSON.parse(body);
+        response.writeHead(status).end(JSON.stringify(known));
+      });
+    });
+    await new Promise<void>((ready) => npm.listen(0, '127.0.0.1', ready));
+    const { port } = npm.address() as AddressInfo;
+    const env = { ...process.env, npm_config_registry: `http://127.0.0.1:${port}/` };
+    const audit = () =>
+      promisify(execFile)(process.execPath, ['audit-bundle.mjs', built], { cwd: root, env });
+    try {
+      expect((await audit()).stdout).toContain('No known vulnerability');
+      expect(Object.keys(asked)).toContain('@modelcontextprotocol/sdk');
+      const [version] = asked.zod!;
+      expect(version).toMatch(/^\d+\.\d+\.\d+/);
+      known = { zod: [{ severity: 'low', title: 'A made-up one', url: 'https://example.com' }] };
+      await expect(audit()).rejects.toMatchObject({
+        stderr: expect.stringContaining(`zod ${version}: low, A made-up one`),
+      });
+      known = {};
+      status = 503;
+      await expect(audit()).rejects.toMatchObject({ stderr: expect.stringContaining('(503)') });
+    } finally {
+      npm.close();
+    }
   });
 
   it('starts alone and answers like the server of these tests', async () => {

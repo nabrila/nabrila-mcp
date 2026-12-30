@@ -170,7 +170,9 @@ like any bug report.
 
 The libraries the server uses are inside its one file, at the versions in
 `package-lock.json`, and the package has no dependencies for `npm audit` to list.
-A security fix in one of them reaches you as a new version of `@nabrila/mcp`.
+A security fix in one of them reaches you as a new version of `@nabrila/mcp`, which
+`npx -y @nabrila/mcp` takes by itself the next time your client starts the server.
+We check them for known vulnerabilities every week and before each release.
 
 ## Errors
 

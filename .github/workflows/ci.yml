@@ -5,6 +5,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # publish.yml runs all of this on the tag before it publishes.
+  workflow_call:
 
 permissions:
   contents: read
@@ -34,4 +36,48 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - run: npm pack --dry-run
+      # The libraries inside the bundle, at the versions it carries; any known vulnerability fails.
+      - run: node audit-bundle.mjs
+      - run: npm pack --ignore-scripts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: nabrila-mcp-*.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  # The packed file as a user runs it, on each system and on the oldest Node of package.json.
+  smoke:
+    needs: test
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: ['20.0.0', '24']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: packed
+      - shell: bash
+        run: node smoke.mjs packed/*.tgz
+
+  # The image that MCP directories build from this repository.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build --tag nabrila-mcp .
+      - run: node smoke.mjs -- docker run --rm --interactive nabrila-mcp

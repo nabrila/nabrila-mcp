@@ -12,7 +12,14 @@ on:
 permissions: {}
 
 jobs:
+  # The packed file on Windows, macOS and Linux, the image, and the libraries inside the bundle.
+  check:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   publish:
+    needs: check
     runs-on: ubuntu-latest
     environment: npm
     permissions:
