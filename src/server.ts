@@ -23,7 +23,7 @@ import { writeReplay } from './replay.ts';
 import { ReportStore } from './store.ts';
 import { looksObfuscated, symbolizeTrace, type RunCommand } from './symbolize.ts';
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.3.1';
 
 const MAX_TRACES = 5;
 
@@ -97,7 +97,7 @@ export function createServer(deps: ServerDeps): McpServer {
     {
       title: 'List report events',
       description:
-        'The recorded timeline of an opened report: taps, swipes, navigations, HTTP requests and logs with their stack traces, numbered #n (use #n with get_request), with the moments the app froze among them. Filter by kind or to failures only (4xx/5xx or unanswered requests, error logs and exceptions).',
+        'The recorded timeline of an opened report: taps, swipes, navigations, HTTP requests and logs with their stack traces, numbered #n (use #n with get_request), with the moments the app froze among them. A stack trace that repeats is printed once; later events name the event above that has it. Filter by kind or to failures only (4xx/5xx or unanswered requests, error logs and exceptions).',
       inputSchema: {
         id: ID,
         kind: z

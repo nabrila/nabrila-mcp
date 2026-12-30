@@ -1,3 +1,10 @@
+## 0.3.1
+
+- `get_events` prints a stack trace that repeats once. The later events with the same
+  trace name the event above that has it in full, so an error in a loop no longer
+  fills the context of the agent. Nothing is left out, and a list with filters only
+  names events it shows.
+
 ## 0.3.0
 
 - `get_flow`: a draft Maestro flow with the steps of the tester, to reach the screen

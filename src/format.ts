@@ -94,6 +94,25 @@ function eventBlock(row: Row, image: boolean, maxLines?: number): string {
   return `${eventLine(row, image)}\n  stack trace:\n${indent(shown.join('\n'))}${more}`;
 }
 
+/**
+ * The block of a row in a list. A trace that an event already in the list has in full is named, not
+ * printed again: an error in a loop would send an agent the same frames once per repetition.
+ * `printed` holds the event that has each trace. Line breaks of the report are always indented by
+ * four spaces, so no text in it can start a line with these two and pass as a reference.
+ */
+function listedBlock(row: Row, image: boolean, printed: Map<string, number>): string {
+  const full = eventBlock(row, image);
+  const trace = row.event.kind === 'log' ? row.event.stackTrace : null;
+  if (trace === null) return full;
+  const first = printed.get(trace);
+  if (first === undefined) {
+    printed.set(trace, eventNumber(row));
+    return full;
+  }
+  const named = `${eventLine(row, image)}\n  stack trace: same as event #${first} above, printed in full there`;
+  return named.length < full.length ? named : full;
+}
+
 function replayLine(report: OpenedReport): string {
   const meta = report.manifest.replay;
   if (!meta) return 'none';
@@ -212,9 +231,10 @@ export function eventsText(
     .join(', ');
   const head = `${DATA_NOTICE}\n\nReport ${report.id}: ${rows.length} of ${report.correlation.rows.length} events (${what}). t is the time since recording started.`;
   if (!rows.length) return `${head}\n\n(no events match)`;
+  const printed = new Map<string, number>();
   const lines = rows.map((row) => ({
     tMs: row.event.tMs,
-    line: eventBlock(row, report.image !== null),
+    line: listedBlock(row, report.image !== null, printed),
   }));
   // The whole timeline also says when the app froze and when the replay stopped recording, among
   // what happened around it.
